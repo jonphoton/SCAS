@@ -124,6 +124,9 @@ not after.
 | `02_cavity_array.py` | ~30 s | The headline build. Finesse with the AR coating, with the measured form error, and with both; the loss budget; the sweep across the window. |
 | `03_loss_budget.py` | ~30 s | Which aperture binds, which surface's form error matters, ALD vs IBS, and the surface RMS a target finesse would require. |
 | `04_form_error_spectrum.py` | ~40 s | The measured map octave by octave, against a known-answer check: a pure sinusoid must cost exactly `A^2` once its scatter clears the aperture. |
+| `05_degeneracies.py` | ~2 min | With a perfect lens and perfect coatings, the finesse still drops hard at transverse-mode degeneracies. Predicts them from the Gouy phase, shows only the parity-allowed ones bite, and proves the loss is clipping by opening the stop. |
+| `06_field_of_view.py` | ~1.5 min | A field-of-view calculation: stability wall, finesse threshold and Strehl threshold, and which binds. |
+| `07_offaxis_focus.py` | ~1.5 min | Off axis the finesse and the paraxial waist both look fine while the focus degrades. Measure the Strehl. |
 
 Run them from anywhere; they resolve paths relative to the repo.
 
@@ -178,6 +181,23 @@ radians must cost exactly `A^2` per round trip once its scatter angle
 clears the cavity's acceptance. `examples/04_form_error_spectrum.py` runs
 that check and gets 1.000 to three figures, with the ratio flat in `A` to
 0.1%. If that check fails, nothing downstream of it is worth reading.
+
+### 4b. Watch for degeneracies before trusting a sweep
+
+A finesse-vs-eps curve with a narrow hole in it is usually not a numerical
+glitch. Wherever `q * psi = 2 pi p` for small integers, order `n+q` is
+degenerate with the fundamental and the lens aberration mixes them
+resonantly instead of perturbatively; the eigenmode picks up high-order
+content and the stop clips it. `examples/05_degeneracies.py` predicts the
+positions from the ABCD trace alone, before solving, and you should do the
+same before reading anything off a sweep.
+
+Two practical consequences. Degeneracies need a **bigger basis** than the
+rest of the window, because the eigenmode genuinely contains high-order
+content -- `N_max = 14` is fine elsewhere and not fine there. And at a
+degeneracy the fundamental may stop being the lowest-loss mode, so taking
+`|lambda|_max` quietly reports a different mode; use
+`common.solve_fundamental`, which picks by overlap on (0,0) instead.
 
 ### 5. Know where the floor is
 

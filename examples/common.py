@@ -352,6 +352,41 @@ def solve_evec(g, N_max=14, F=None, mode='weyl', coatings=None):
     return lam, loss, (np.pi * a / loss if loss > 0 else np.inf), v
 
 
+def solve_fundamental(g, N_max=14, F=None, mode='weyl', coatings=None):
+    """(loss, finesse, eigenvector, was_dominant) of the FUNDAMENTAL.
+
+    `solve` returns the mode with the largest |lambda| -- the lowest-loss
+    one -- which is normally the fundamental and occasionally is not. At a
+    transverse-mode degeneracy the fundamental can be hit so much harder
+    than some other family that it stops being the survivor, and tracking
+    |lambda|_max then silently switches to a different mode and reports its
+    loss instead.
+
+    This picks the eigenvector with the largest overlap on the (0,0) HG
+    mode and returns that one, plus a flag saying whether it also happened
+    to be the dominant one. Use it whenever the answer wanted is "what
+    happens to the mode I am trying to use".
+    """
+    ev, evec, _ = hm.modal_round_trip_2d(
+        N_max, WL, g, form_error_matrix=F, exact_catseye=True,
+        catseye_mode=mode, coating_tables=coatings, verbose=False)
+    n2 = N_max * N_max
+    # |c_00|^2 of each eigenvector; in vector mode the two polarization
+    # blocks both carry a (0,0) amplitude, so add them.
+    if evec.shape[0] == 2 * n2:
+        c00 = np.abs(evec[0, :]) ** 2 + np.abs(evec[n2, :]) ** 2
+    else:
+        c00 = np.abs(evec[0, :]) ** 2
+    i = int(np.argmax(c00))
+    a = abs(ev[i])
+    loss = max(1.0 - a * a, 0.0)
+    v = evec[:, i]
+    if len(v) == 2 * n2:
+        vx, vy = v[:n2], v[n2:]
+        v = vx if np.linalg.norm(vx) >= np.linalg.norm(vy) else vy
+    return loss, (np.pi * a / loss if loss > 0 else np.inf), v, i == 0
+
+
 def mode_intensity(evec, N_max, w, n_pts=160, half_width=4.0):
     """(intensity, half-extent in mm) of an HG eigenvector on a square grid."""
     x_max = half_width * w

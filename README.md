@@ -1,5 +1,16 @@
 # SCAS — Simonlab CavityArray Simulator
 
+> **⚠️ Work in progress.** This is an active research tool, not a finished
+> product. Interfaces, defaults and numbers may change without notice, and
+> parts of it are better validated than others — the examples are explicit
+> about which results are converged and which are not. Treat anything here
+> as something to check, not something to cite.
+>
+> **Built with [Claude](https://claude.com/claude-code).** The code, the
+> examples and this documentation were written collaboratively with Claude
+> (Anthropic). The physics, the design decisions and the validation targets
+> are the group's; much of the implementation is Claude's.
+
 SCAS computes the **diffraction-limited eigenmodes and finesse** of catseye
 Fabry-Perot cavities built around thick aspheric singlets, including the
 cavity-array geometry: an asphere, a tube lens and a microlens array
@@ -147,6 +158,52 @@ The left panel is the check that makes the rest believable: a pure
 sinusoid of amplitude `A` must cost exactly `A^2` per round trip once its
 scatter clears the cavity's acceptance. The chain returns 1.000, flat in
 `A` to 0.1%.
+
+### Degeneracies: a perfect lens is not enough
+
+![degeneracies](images/05_degeneracies.png)
+
+`examples/05_degeneracies.py` takes the form error and the coating back
+out. With a flawless lens and flawless mirrors, sweeping eps still walks
+the finesse through a sharp drop — the round-trip loss rises by a factor of
+19,000 over ordinary clipping at one specific eps.
+
+Where it happens is predicted before any solve: wherever `q·psi = 2πp` for
+the round-trip Gouy phase `psi`, order `n+q` is degenerate with the
+fundamental. Of the five such points in the window, exactly **one** costs
+anything. Parity forbids the odd-`q` ones outright — the aberration is even
+in radius, so it can only couple even `dn` — and among the even ones the
+spherical `r⁴` term drives `dn = 4` hard while `dn = 6` needs `r⁶` and
+barely registers.
+
+And it is not that the mode got bigger: `w_S1` is flat to four digits
+across the spike, so the Gaussian clip law predicts a smooth loss and
+misses it by 19,000×. What changes is the eigenmode's *content* — on
+resonance it takes on orders 4, 8, 12, whose skirts reach far enough out to
+be clipped. Open the aperture and the spike goes away entirely.
+
+### Field of view, and what "field of view" means
+
+![field of view](images/06_field_of_view.png)
+![off-axis focus](images/07_offaxis_focus.png)
+
+`examples/06_field_of_view.py` steers the cavity by displacing the lenslet
+and computes three different edges: the stability wall (4.45 mm), the point
+where the finesse halves (1.02 mm), and where the Strehl crosses 0.8
+(never). The finesse binds — but not for the obvious reason. Remove the
+array cell and the finesse is nearly flat over the same range, and the mode
+only grows 2% at the asphere, so what the cell is cutting is light that
+off-axis aberration scatters out of the fundamental.
+
+`examples/07_offaxis_focus.py` is the warning that goes with it. Off axis,
+the paraxial waist at M1 *shrinks* 5% — it would have you report a tighter
+focus — while the actual peak intensity falls. The finesse moves 17% out to
+2.4 mm and tells you nothing either. Only the Strehl follows the focus. In
+this build the degradation is small (Strehl stays above 0.96 across the
+usable field, because the beam stays nearly centred on the asphere), but
+the direction disagreement is the point: aberration is a unitary phase
+screen, so it spoils the focus *before*, and sometimes without, costing the
+cavity any power.
 
 ### And the baseline
 
