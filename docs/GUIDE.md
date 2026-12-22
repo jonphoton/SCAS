@@ -41,7 +41,9 @@ src/        the solver and the app
   phase_screen_random.py band-limited random form error
   roundtrip_modal.py     LG radial solver (symmetric cavities only)
   huygens_radial.py      direct Huygens-Fresnel propagation
-  *.zmx                  AFL12-18 (asphere), LA4579 (tube lens)
+  *.zmx                  AFL12-18 (the original asphericon singlet,
+                         used in air -- no window between lens and focus)
+                         and LA4579 (tube lens)
   default_AR_coating.json, example_coating_S*.dat
   *.tex                  sources for the PDFs in docs/
 
@@ -105,8 +107,8 @@ lens changes the build. To use your own asphere:
 
 ```python
 import catseye_fox_li as cfl
-cfl.set_lens(R1=..., k1=..., asph1={4: ..., 6: ...},
-             R2=..., ct=..., clear_ap=..., n_glass=...)
+cfl.set_lens(R1_new=..., k1_new=..., asph1_new={4: ..., 6: ...},
+             R2_new=..., ct_new=..., clear_ap_new=..., n_glass_new=...)
 cfg = C.config()        # distances re-solve against the new lens
 ```
 
@@ -124,7 +126,8 @@ not after.
 | `02_cavity_array.py` | ~30 s | The headline build. Finesse with the AR coating, with the measured form error, and with both; the loss budget; the sweep across the window. |
 | `03_loss_budget.py` | ~30 s | Which aperture binds, which surface's form error matters, ALD vs IBS, and the surface RMS a target finesse would require. |
 | `04_form_error_spectrum.py` | ~40 s | The measured map octave by octave, against a known-answer check: a pure sinusoid must cost exactly `A^2` once its scatter clears the aperture. |
-| `05_degeneracies.py` | ~2 min | With a perfect lens and perfect coatings, the finesse still drops hard at transverse-mode degeneracies. Predicts them from the Gouy phase, shows only the parity-allowed ones bite, and proves the loss is clipping by opening the stop. |
+| `05_degeneracies.py` | ~2 min | With a perfect lens and perfect coatings, the finesse still drops hard at transverse-mode degeneracies. Predicts them from the Gouy phase, shows only the parity-allowed ones bite, and proves the loss is clipping by repeating it with a lens that cannot
+clip. |
 | `06_field_of_view.py` | ~1.5 min | A field-of-view calculation: stability wall, finesse threshold and Strehl threshold, and which binds. |
 | `07_offaxis_focus.py` | ~1.5 min | Off axis the finesse and the paraxial waist both look fine while the focus degrades. Measure the Strehl. |
 

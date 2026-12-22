@@ -19,9 +19,11 @@ M1 and the asphere sits in the catseye arm carrying the ~1 um waist on M1.
 Each lenslet of the array sees the same geometry, so one cell is solved and
 the cell pitch enters only as an aperture; `ap_micro` is that cell radius.
 
-  * asphere  AFL12-18 (src/AFL12-18.zmx): R1 5.347 mm, k -0.695, six even
-    aspheric terms, spherical back R2 -18 mm, ct 7.5 mm, clear aperture
-    11.25 mm, fused silica at 780 nm.
+  * asphere  AFL12-18 (src/AFL12-18.zmx), the original asphericon
+    singlet: R1 5.347 mm, k -0.695, six even aspheric terms, spherical
+    back R2 -18 mm, ct 7.5 mm, clear aperture 11.25 mm, fused silica at
+    780 nm. Used in air -- there is nothing between the lens and the
+    focus, and it was not designed for there to be.
   * tube     LA4579 (src/LA4579.zmx): f = 304.2 mm plano-convex fused silica.
   * lenslet  f_u = 4.8 mm at beta = d_micro / f_u = 0.5. beta < 1 detunes the
     lenslet-M2 catseye away from a perfect retroreflector, which is what

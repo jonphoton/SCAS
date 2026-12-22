@@ -84,11 +84,10 @@ def thick_lens_abcd(n, R1, R2, ct):
 M_fwd_lens = thick_lens_abcd(n_glass, R1, R2, ct)
 f_eff = -1.0 / M_fwd_lens[1, 0]
 BFD = -M_fwd_lens[0, 0] / M_fwd_lens[1, 0]
-cell = None   # optional flat-window cell (dict with thickness, n_glass, ...)
 
 
 def set_lens(R1_new, k1_new, asph1_new, R2_new, ct_new, clear_ap_new,
-             n_glass_new=None, cell_new=None):
+             n_glass_new=None):
     """Replace current lens parameters and recompute ALL derived quantities.
 
     Parameters:
@@ -99,15 +98,9 @@ def set_lens(R1_new, k1_new, asph1_new, R2_new, ct_new, clear_ap_new,
         ct_new: center thickness (mm)
         clear_ap_new: clear aperture diameter (mm)
         n_glass_new: refractive index (if None, keeps current n_glass)
-        cell_new: optional dict for a flat fused-silica window placed
-                  between the lens and the focal plane.  Required keys:
-                  'thickness', 'n_glass'.  Optional:
-                  'air_gap_before' (lens S2 → cell front, mm),
-                  'vacuum_after'   (cell back → focus, mm).
-                  Pass cell_new={} or None to clear an existing cell.
     """
     global R1, curv1, k1, asph1, R2, curv2, ct, clear_ap, aperture_radius
-    global n_glass, k0, M_fwd_lens, f_eff, BFD, cell
+    global n_glass, k0, M_fwd_lens, f_eff, BFD
     global z_s1, z_s2, z_bfp, z_mirror2, d1, d2, d_eff
     global M_fwd_half, A_fwd, B_fwd, C_fwd, D_fwd
     global A_bwd, B_bwd, C_bwd, D_bwd, opl_half
@@ -128,24 +121,9 @@ def set_lens(R1_new, k1_new, asph1_new, R2_new, ct_new, clear_ap_new,
         n_glass = n_glass_new
     k0 = 2 * np.pi / wavelength
 
-    # Cell: a flat fused-silica window between lens and focus.  Stored
-    # at module scope so other geometry/drawing code can see it.
-    if cell_new and cell_new.get('thickness', 0) > 0:
-        cell = dict(cell_new)
-    else:
-        cell = None
-
     M_fwd_lens = thick_lens_abcd(n_glass, R1, R2, ct)
     f_eff = -1.0 / M_fwd_lens[1, 0]
     BFD = -M_fwd_lens[0, 0] / M_fwd_lens[1, 0]
-
-    # A flat window of thickness t with index n is paraxially equivalent
-    # to a free-space slab of length t/n; the *physical* distance from
-    # lens S2 to the focus therefore grows by t·(n−1)/n.
-    if cell is not None:
-        n_c = cell['n_glass']
-        if n_c and n_c > 1.0:
-            BFD = BFD + cell['thickness'] * (n_c - 1.0) / n_c
 
     # Recompute derived positions using current L, epsilon
     z_s1 = L - ct / 2
@@ -195,21 +173,8 @@ def set_wavelength(wavelength_new_mm):
     wavelength = wavelength_new_mm
     n_glass = sellmeier_n(wavelength * 1e3)  # mm -> um for Sellmeier
     k0 = 2 * np.pi / wavelength
-    # Re-evaluate cell-glass index at the new wavelength (if it has Sellmeier);
-    # otherwise keep the previously-stored index.
-    cell_kw = None
-    if cell is not None:
-        new_cell = dict(cell)
-        gname = new_cell.get('glass_name')
-        if gname:
-            from zemax_parser import glass_index as _gi
-            n_new = _gi(gname, wavelength)
-            if n_new is not None:
-                new_cell['n_glass'] = n_new
-        cell_kw = new_cell
     # Recompute lens ABCD and all derived quantities at new n_glass
-    set_lens(R1, k1, dict(asph1), R2, ct, clear_ap, n_glass_new=n_glass,
-             cell_new=cell_kw)
+    set_lens(R1, k1, dict(asph1), R2, ct, clear_ap, n_glass_new=n_glass)
 
 
 # Derived positions
@@ -273,19 +238,9 @@ def hg_cavity_geometry(eps, L_cavity, wl=None, beta_tilt=0.0,
     _d1 = L_cavity - ct / 2.0
     _d2 = BFD + eps
 
-    # Cell paraxial correction (a flat plate of thickness t, index n is
-    # equivalent to free space of length t/n; the physical distance _d2 to
-    # M2 includes the plate's thickness t, but the optical ABCD path is
-    # t/n, so we subtract cell_shift = t·(n−1)/n from the free-space).
-    _cell_shift = 0.0
-    if cell is not None:
-        _t = cell.get('thickness', 0.0)
-        _nc = cell.get('n_glass', None)
-        if _t > 0 and _nc and _nc > 1.0:
-            _cell_shift = _t * (_nc - 1.0) / _nc
-    _d2_paraxial = _d2 - _cell_shift
+    _d2_paraxial = _d2
 
-    # Forward half-trip ABCD: S1 -> M2 (cell included paraxially)
+    # Forward half-trip ABCD: S1 -> M2
     _M_fwd_half = mat_free(_d2_paraxial) @ M_fwd_lens
     _A_fwd = _M_fwd_half[0, 0]
     _B_fwd = _M_fwd_half[0, 1]
@@ -295,7 +250,7 @@ def hg_cavity_geometry(eps, L_cavity, wl=None, beta_tilt=0.0,
     # Backward half = reciprocal
     _M_bwd_half = np.array([[_D_fwd, _B_fwd], [_C_fwd, _A_fwd]])
 
-    # Round-trip ABCD at M1 (cell paraxial in cat's-eye arm)
+    # Round-trip ABCD at M1
     _M_bwd_lens = np.array([[M_fwd_lens[1, 1], M_fwd_lens[0, 1]],
                              [M_fwd_lens[1, 0], M_fwd_lens[0, 0]]])
     _M_rt = mat_free(_d1) @ _M_bwd_lens @ mat_free(2 * _d2_paraxial) @ M_fwd_lens @ mat_free(_d1)
@@ -329,21 +284,13 @@ def hg_cavity_geometry(eps, L_cavity, wl=None, beta_tilt=0.0,
     _gouy_catseye = _gouy_S1_M2 + _gouy_M2_S1
     _gouy_RT = _gouy_M1_S1 + _gouy_catseye + _gouy_S1_M1
 
-    # Aberration table for this d2.  The bare ray-trace _trace_ray_half_trip
-    # walks the full physical distance d2 (= BFD_with_cell when a cell exists)
-    # as if it were all air.  If a cell is configured we ADD the cell's
-    # angle-dependent OPL excess (= n·t/cos θ_g − t/cos γ) so the resulting
-    # opl_tab represents the true OPL with the cell physically in the path;
-    # the asphere's aspheric over-correction then cancels the cell's SA as
-    # designed in the round-trip wavefront budget.  The paraxial wavefront
-    # curvature uses _d2_paraxial (the paraxial-equivalent free-space length)
-    # because _A_fwd, _C_fwd were computed from _M_fwd_half with the cell
-    # paraxially included.
+    # Aberration table for this d2: _trace_ray_half_trip walks the full
+    # distance d2 in air, and the paraxial wavefront curvature is
+    # subtracted using _A_fwd, _C_fwd from the matching _M_fwd_half.
     r_tab = np.linspace(0, aperture_radius, 500)
     opl_tab = np.array([_trace_ray_half_trip(r, n_glass, ct, curv1, k1, asph1,
                                               _d2, curv2)
                          for r in r_tab])
-    opl_tab = opl_tab + _cell_opd_tab(r_tab, n_glass, ct, curv1, k1, asph1, curv2)
     opl_on_axis = opl_tab[0]
     opd_paraxial = _A_fwd * _C_fwd / 2 * r_tab**2
     W_tab = (opl_tab - opl_on_axis) - opd_paraxial
@@ -603,22 +550,7 @@ def hg2d_telescope_geometry(eps, L_cavity, wl=None,
     _c1_local = 1.0 / R1 if abs(R1) > 1e-10 else 0.0
     _c2_local = 1.0 / R2 if np.isfinite(R2) and abs(R2) > 1e-10 else 0.0
 
-    # Cat's-eye-arm cell correction: a flat fused-silica window of thickness
-    # t and index n placed between the asphere and M1 is paraxially equivalent
-    # to free space of length t/n.  The cell's PHYSICAL extent is t, but
-    # the optical path it adds is t/n, so the cat's-eye round-trip free-space
-    # is shorter than 2·d1 by 2·cell_shift  where  cell_shift = t·(n−1)/n.
-    # (When BFD is set to BFD_no_cell + cell_shift, _d1 already includes the
-    # cell's physical thickness in the M1 position, so the correction is
-    # subtractive.)
-    _cell_shift = 0.0
-    if cell is not None:
-        _t = cell.get('thickness', 0.0)
-        _nc = cell.get('n_glass', None)
-        if _t > 0 and _nc and _nc > 1.0:
-            _cell_shift = _t * (_nc - 1.0) / _nc
-
-    _d1_paraxial = _d1 - _cell_shift
+    _d1_paraxial = _d1
 
     for _abcd_iter in range(3):
         if use_telescope:
@@ -626,9 +558,8 @@ def hg2d_telescope_geometry(eps, L_cavity, wl=None,
             M_bwd_relay = _abcd_bwd(M_fwd_relay)
             M_micro = _thin_lens_abcd(f_micro)
 
-            # Catseye arm: S1 → asphere → d1_paraxial → M1 → d1_paraxial → asphere_bwd → S1
-            # where the cell (if any) contributes t/n of paraxial free-space
-            # instead of its physical thickness t.
+            # Catseye arm:
+            #   S1 → asphere → d1 → M1 → d1 → asphere_bwd → S1
             M_catseye = M_bwd_asph @ mat_free(2.0 * _d1_paraxial) @ M_fwd_asph
             _M_catseye_half = mat_free(_d1_paraxial) @ M_fwd_asph
 
@@ -643,10 +574,8 @@ def hg2d_telescope_geometry(eps, L_cavity, wl=None,
             # Round trip from S1
             _M_rt = _M_tele_RT @ M_catseye
         else:
-            # Cat's-eye (no telescope): the cell sits between asphere and M2.
-            # _d2 = BFD + eps where BFD already includes the cell shift; the
-            # paraxial free-space contribution of the cell is t/n instead of t.
-            _d2_paraxial = _d2 - _cell_shift
+            # Cat's-eye (no telescope): _d2 = BFD + eps.
+            _d2_paraxial = _d2
             _M_fwd_half = mat_free(_d2_paraxial) @ M_fwd_asph
             M_short = _abcd_bwd(M_fwd_asph) @ mat_free(2.0 * _d2_paraxial) @ M_fwd_asph
             _M_rt = mat_free(2.0 * _d1) @ M_short
@@ -732,21 +661,15 @@ def hg2d_telescope_geometry(eps, L_cavity, wl=None,
     # arm goes directly from S1 through free space to the relay + micro.
     # No S2 remapping needed — all quantities are naturally at S1.
     if use_telescope:
-        # Aberration table: forward trace (S1 → asphere → BFD) plus the cell
-        # OPL excess (so the asphere's design over-correction cancels with
-        # the cell's SA as intended).  d2 is BFD (which includes the cell-
-        # shift to keep M1 at the physical focal plane); the paraxial ABCD
-        # used to subtract opd_paraxial uses BFD − cell_shift so it
-        # represents the actual paraxial wavefront curvature with cell.
+        # Aberration table: forward trace S1 → asphere → BFD, with the
+        # paraxial wavefront curvature subtracted using the matching ABCD.
         _d2_aberr = BFD
         r_tab = np.linspace(0, aperture_radius, 500)
         opl_tab = np.array([_trace_ray_half_trip(
             r, n_glass, ct, curv1, k1, asph1, _d2_aberr, curv2)
             for r in r_tab])
-        opl_tab = opl_tab + _cell_opd_tab(
-            r_tab, n_glass, ct, curv1, k1, asph1, curv2)
         opl_on_axis = opl_tab[0]
-        _M_fwd_aberr = mat_free(_d2_aberr - _cell_shift) @ M_fwd_lens
+        _M_fwd_aberr = mat_free(_d2_aberr) @ M_fwd_lens
         _A_fwd_aberr = _M_fwd_aberr[0, 0]
         _C_fwd_aberr = _M_fwd_aberr[1, 0]
         opd_paraxial = _A_fwd_aberr * _C_fwd_aberr / 2 * r_tab**2
@@ -807,19 +730,16 @@ def hg2d_telescope_geometry(eps, L_cavity, wl=None,
         return result
 
     # --- Simple mode: reference plane at S1 ---
-    # Trace through full physical d2 (which includes cell-shift), then add
-    # cell OPL excess.  Paraxial wavefront uses (d2 − cell_shift) which is
-    # the paraxial-equivalent free space.
+    # Trace through the full physical d2; the paraxial wavefront is
+    # subtracted using the matching ABCD.
     _d2_aberr = BFD + eps
     r_tab = np.linspace(0, aperture_radius, 500)
     opl_tab = np.array([_trace_ray_half_trip(r, n_glass, ct, curv1, k1, asph1,
                                               _d2_aberr, curv2)
                          for r in r_tab])
-    opl_tab = opl_tab + _cell_opd_tab(
-        r_tab, n_glass, ct, curv1, k1, asph1, curv2)
     opl_on_axis = opl_tab[0]
-    _A_fwd_aberr = (mat_free(_d2_aberr - _cell_shift) @ M_fwd_lens)[0, 0]
-    _C_fwd_aberr = (mat_free(_d2_aberr - _cell_shift) @ M_fwd_lens)[1, 0]
+    _A_fwd_aberr = (mat_free(_d2_aberr) @ M_fwd_lens)[0, 0]
+    _C_fwd_aberr = (mat_free(_d2_aberr) @ M_fwd_lens)[1, 0]
     opd_paraxial = _A_fwd_aberr * _C_fwd_aberr / 2 * r_tab**2
     W_tab = (opl_tab - opl_on_axis) - opd_paraxial
 
@@ -892,14 +812,7 @@ def hg2d_is_stable(eps, L_cavity, M_fwd_relay=None, d_tele=None, d_relay=None,
             if _d1 < 0.001 or d_micro < 0.001:
                 return False
 
-        # Cell paraxial correction (see hg2d_telescope_geometry comment)
-        _cell_shift = 0.0
-        if cell is not None:
-            _t = cell.get('thickness', 0.0)
-            _nc = cell.get('n_glass', None)
-            if _t > 0 and _nc and _nc > 1.0:
-                _cell_shift = _t * (_nc - 1.0) / _nc
-        _d1_paraxial = _d1 - _cell_shift
+        _d1_paraxial = _d1
 
         M_bwd_asph = _abcd_bwd(M_fwd_asph)
         M_bwd_relay = _abcd_bwd(M_fwd_relay)
@@ -918,14 +831,7 @@ def hg2d_is_stable(eps, L_cavity, M_fwd_relay=None, d_tele=None, d_relay=None,
         _d1 = L_cavity - ct / 2.0
         if _d1 < 0.001 or _d2 < 0.001:
             return False
-        # Cell paraxial correction in cat's-eye-only mode
-        _cell_shift = 0.0
-        if cell is not None:
-            _t = cell.get('thickness', 0.0)
-            _nc = cell.get('n_glass', None)
-            if _t > 0 and _nc and _nc > 1.0:
-                _cell_shift = _t * (_nc - 1.0) / _nc
-        _d2_paraxial = _d2 - _cell_shift
+        _d2_paraxial = _d2
         M_short = _abcd_bwd(M_fwd_asph) @ mat_free(2.0 * _d2_paraxial) @ M_fwd_asph
         _M_rt = mat_free(2.0 * _d1) @ M_short
     _half_trace = (_M_rt[0, 0] + _M_rt[1, 1]) / 2.0
@@ -982,106 +888,6 @@ def collins_propagate_1d(U, dx_in, d, wl):
 # ================================================================
 # Wavefront aberration from ray tracing
 # ================================================================
-
-def _gamma_at_S2(r, ng, ct_val, c1, kappa1, coeffs1, c2=0.0):
-    """Trace a parallel ray at height r through the asphere (S1 entry, S2 exit)
-    and return the exit angle gamma (in radians) measured from the +z axis.
-    This is the same trace as _trace_ray_half_trip but returns gamma instead
-    of OPL — used by the cell OPL correction in the cat's-eye arm.
-    """
-    r = abs(r)
-    sag_r = float(asphere_sag_vec(np.array([r]), c1, kappa1, coeffs1)[0])
-    sp = _sag_deriv(r, c1, kappa1, coeffs1)
-
-    alpha = np.arctan(sp)
-    sin_theta_t = np.sin(alpha) / ng
-    if abs(sin_theta_t) >= 1.0:
-        return 0.0          # TIR fallback
-    theta_t = np.arcsin(sin_theta_t)
-    beta = alpha - theta_t          # ray angle in glass from z
-
-    cos_beta = np.cos(beta); sin_beta = np.sin(beta)
-    if cos_beta < 1e-10:
-        return 0.0
-
-    if abs(c2) < 1e-15:
-        # Flat S2
-        sin_gamma = ng * np.sin(beta)
-        if abs(sin_gamma) >= 1.0:
-            return 0.0
-        return float(np.arcsin(sin_gamma))
-
-    # Curved S2: Newton iteration to find intersection
-    t = (ct_val - sag_r) / cos_beta
-    for _ in range(20):
-        r_ray = r - t * sin_beta
-        z_ray = sag_r + t * cos_beta
-        r_abs = abs(r_ray); r2 = r_abs * r_abs
-        inner = 1.0 - c2 * c2 * r2
-        if inner < 1e-30:
-            break
-        sqrt_inner = np.sqrt(inner)
-        sag_S2 = c2 * r2 / (1.0 + sqrt_inner)
-        z_S2 = ct_val + sag_S2
-        f = z_ray - z_S2
-        dsag_dr = c2 * r_abs / sqrt_inner
-        sign_r = 1.0 if r_ray >= 0 else -1.0
-        dz_S2_dt = dsag_dr * (-sin_beta * sign_r)
-        df_dt = cos_beta - dz_S2_dt
-        if abs(df_dt) < 1e-30:
-            break
-        t_new = t - f / df_dt
-        if abs(t_new - t) < 1e-12:
-            break
-        t = t_new
-
-    r_S2 = r - t * sin_beta
-    r_S2_abs = abs(r_S2); r2_S2 = r_S2_abs * r_S2_abs
-    inner_S2 = max(1.0 - c2 * c2 * r2_S2, 1e-30)
-    dsag_S2_dr = c2 * r_S2_abs / np.sqrt(inner_S2)
-    alpha_2 = np.arctan(abs(dsag_S2_dr))
-    theta_i2 = beta + alpha_2
-    sin_theta_t2 = ng * np.sin(theta_i2)
-    if abs(sin_theta_t2) >= 1.0:
-        return 0.0
-    theta_t2 = np.arcsin(sin_theta_t2)
-    return float(theta_t2 - alpha_2)
-
-
-def _cell_opl_excess(gamma, t_cell, n_cell):
-    """OPL excess (vs equivalent air) for a ray crossing a flat-flat cell
-    of thickness t_cell and index n_cell at angle gamma from the cell normal.
-       excess(gamma) = n·t/cos(theta_g)  −  t/cos(gamma)
-    with sin(theta_g) = sin(gamma)/n.  At gamma=0 this gives the paraxial
-    (n−1)·t offset.  The caller subtracts the on-axis value to leave only
-    the radius-dependent aberration contribution.
-    """
-    cos_g = np.cos(gamma)
-    if cos_g < 1e-10:
-        return 0.0
-    sin_g = np.sin(gamma)
-    if abs(sin_g) / n_cell >= 1.0:
-        return 0.0
-    cos_tg = np.sqrt(1.0 - (sin_g / n_cell) ** 2)
-    return n_cell * t_cell / cos_tg - t_cell / cos_g
-
-
-def _cell_opd_tab(r_tab, ng, ct_val, c1, kappa1, coeffs1, c2):
-    """For each radius r, compute the cell OPL contribution (above the
-    on-axis value).  Returns zeros if no cell is configured."""
-    if cell is None:
-        return np.zeros_like(r_tab)
-    t_c = cell.get('thickness', 0.0)
-    n_c = cell.get('n_glass', None)
-    if not t_c or not n_c or n_c <= 1.0:
-        return np.zeros_like(r_tab)
-    out = np.empty_like(r_tab)
-    gamma0 = _gamma_at_S2(0.0, ng, ct_val, c1, kappa1, coeffs1, c2)
-    on_axis = _cell_opl_excess(gamma0, t_c, n_c)
-    for i, r in enumerate(r_tab):
-        gamma = _gamma_at_S2(r, ng, ct_val, c1, kappa1, coeffs1, c2)
-        out[i] = _cell_opl_excess(gamma, t_c, n_c) - on_axis
-    return out
 
 
 def _sag_deriv(r, c, kappa, coeffs):

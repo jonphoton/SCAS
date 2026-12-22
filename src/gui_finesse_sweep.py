@@ -101,45 +101,9 @@ def beam_waist_profile(geometry, ct_asph, M_fwd_asph,
         # Flipped asphere: M1 → free(d1) → S2[asph]S1 → d_tele → relay...
         M_bwd_asph = catseye_fox_li._abcd_bwd(M_fwd_asph)
 
-        # M1 to S2 of asphere.  When a cell is configured, the physical
-        # distance d1 contains a flat-flat fused-silica window: vacuum (v)
-        # next to M1, glass (t), and air (a) next to S2.  The cell is paraxially
-        # equivalent to free-space of length t/n, so we split the M1→S2 leg
-        # into (vacuum) + (cell-equivalent free space) + (air).  Without this
-        # split the plot uses d1 of pure air and the asphere mis-collimates
-        # (creating a phantom focal spot in the telescope arm).
-        cell_info = getattr(catseye_fox_li, 'cell', None)
-        if cell_info:
-            t_c = cell_info.get('thickness', 0.0)
-            n_c = cell_info.get('n_glass', None)
-            v_c = cell_info.get('vacuum_after', 0.0)
-            a_c = cell_info.get('air_gap_before', 0.0)
-        else:
-            t_c = n_c = None
-            v_c = a_c = 0.0
-        if t_c and n_c and n_c > 1.0 and (v_c + t_c + a_c) > 0:
-            # Light goes from M1 in the cavity into the cell vacuum first,
-            # then through glass, then the small air gap, then S2.  If the
-            # sum (v + t + a) doesn't exactly equal d1 (because the user's
-            # cell dimensions weren't tuned to land M1 exactly on the cell-
-            # shifted focal plane), absorb the residual into extra vacuum
-            # between M1 and the cell so the asphere position matches the
-            # modal solver's d1.
-            phys_sum = v_c + t_c + a_c
-            residual = d1 - phys_sum
-            if residual > 0:
-                segments.append(('air_residual_M1', z, z + residual, 'free', None))
-                z += residual
-            segments.append(('air_M1_cellback', z, z + v_c, 'free', None))
-            z += v_c
-            segments.append(('cell_glass', z, z + t_c, 'cell',
-                             (t_c, n_c)))
-            z += t_c
-            segments.append(('air_cellfront_S2', z, z + a_c, 'free', None))
-            z += a_c
-        else:
-            segments.append(('air_M1_S2', z, z + d1, 'free', None))
-            z += d1
+        # M1 to S2 of the asphere.
+        segments.append(('air_M1_S2', z, z + d1, 'free', None))
+        z += d1
         z_asph_start = z
 
         # Through asphere backward (S2 → S1)
@@ -198,22 +162,6 @@ def beam_waist_profile(geometry, ct_asph, M_fwd_asph,
                     z_samples.append(z0 + d)
                     w_samples.append(w)
                 q_current = q_current + length
-        elif stype == 'cell':
-            # Flat-flat glass cell: physical thickness t, index n.  Paraxially
-            # equivalent to free space of length t/n.  We still plot the
-            # physical z-extent (z1 − z0 = t) but the q-parameter advances by
-            # only t/n.
-            t_c, n_c = abcd  # repurposed slot
-            length = z1 - z0
-            dz_per_step = (length / n_c) / max(int(length / (z_M2 / n_pts)), 10)
-            n_seg = max(int(length / (z_M2 / n_pts)), 10)
-            for i in range(n_seg):
-                z_here = z0 + (i / n_seg) * length      # physical z
-                q_here = q_current + (i / n_seg) * (length / n_c)  # paraxial q
-                w = beam_width_from_q(q_here, _k0)
-                z_samples.append(z_here)
-                w_samples.append(w)
-            q_current = q_current + length / n_c
         elif stype == 'lens':
             q_exit = q_at_surface(q_current, abcd)
             n_seg = 5
@@ -1478,24 +1426,6 @@ class FinesseSweepGUI:
         ax.text(ct_val/2 + 0.5, ap/2, f'{ap:.1f}',
                 fontsize=6, color='0.4', va='center')
 
-        # Optional cell window (between lens S2 and focus, perfect AR — not
-        # part of the coating analysis).
-        cell = getattr(catseye_fox_li, 'cell', None)
-        if cell:
-            from matplotlib.patches import Rectangle
-            air_gap = cell.get('air_gap_before', 0.0)
-            t = cell['thickness']
-            cell_ap = 0.5 * cell.get('clear_ap', 2 * ap) or 2 * ap
-            cell_ap = max(cell_ap, ap)
-            z_front = ct_val + air_gap
-            ax.add_patch(Rectangle((z_front, -cell_ap), t, 2 * cell_ap,
-                                   facecolor='#fff0c0',
-                                   edgecolor='#a07000',
-                                   linewidth=1.0, alpha=0.7))
-            ax.text(z_front + t / 2, cell_ap + 0.5,
-                    f'cell  t={t:.2f}',
-                    fontsize=6, color='#604000',
-                    ha='center', va='bottom')
 
     def log(self, msg, tag=None):
         self.log_text.config(state="normal")
@@ -3366,20 +3296,6 @@ class FinesseSweepGUI:
         self._loaded_asphere = result
         self.flip_asphere.set(False)
 
-        # Apply lens (and optional cell window).  The cell faces are flat
-        # and never receive a coating — only S1/S2 of the lens do.
-        cell_info = result.get('cell')
-        cell_kw = None
-        if cell_info and cell_info.get('n_glass'):
-            cell_kw = {
-                'thickness':   cell_info['thickness'],
-                'n_glass':     cell_info['n_glass'],
-                'glass_name':  cell_info['glass_name'],
-                'air_gap_before': cell_info['air_gap_before'],
-                'vacuum_after':   cell_info['vacuum_after'],
-                'clear_ap':       cell_info.get('clear_ap', result['clear_ap']),
-            }
-
         R2 = result['R2'] if np.isfinite(result['R2']) else 1e30
         catseye_fox_li.set_lens(
             R1_new=result['R1'],
@@ -3389,39 +3305,22 @@ class FinesseSweepGUI:
             ct_new=result['ct'],
             clear_ap_new=result['clear_ap'],
             n_glass_new=n_glass,
-            cell_new=cell_kw,
         )
         roundtrip_modal.reload_lens_params()
         reload_lens_params()
 
         # Update GUI
         self.params['aperture_diam'].set(f"{result['clear_ap']:.4f}")
-        cell_suffix = ""
-        if cell_kw is not None:
-            cell_suffix = (f"  + cell t={cell_kw['thickness']:.2f}mm "
-                           f"({cell_kw['glass_name']})")
         self.lens_info_var.set(
             f"{result['name']}: f={catseye_fox_li.f_eff:.2f}mm, "
             f"BFD={catseye_fox_li.BFD:.2f}mm, "
-            f"n={n_glass:.4f}{cell_suffix}")
+            f"n={n_glass:.4f}")
         self.log(f"Loaded lens: {result['name']}")
         self.log(f"  S1: R={result['R1']:.4f}mm, k={result['k1']:.4f}")
         R2_val = result['R2']
         self.log(f"  S2: R={'flat' if not np.isfinite(R2_val) else f'{R2_val:.4f}mm'}")
         self.log(f"  ct={result['ct']:.4f}mm, glass={result['glass_name']}")
-        if cell_kw is not None:
-            self.log(f"  Cell: t={cell_kw['thickness']:.4f}mm "
-                     f"({cell_kw['glass_name']}, n={cell_kw['n_glass']:.4f})")
-            self.log(f"        air gap (lens→cell) = "
-                     f"{cell_kw['air_gap_before']:.3f}mm, "
-                     f"vacuum (cell→focus) = "
-                     f"{cell_kw['vacuum_after']:.3f}mm")
-            self.log(f"        coating applied to lens S1/S2 only "
-                     f"(cell assumed perfect AR)")
         self.log(f"  f={catseye_fox_li.f_eff:.4f}mm, "
-                 f"BFD={catseye_fox_li.BFD:.4f}mm  "
-                 f"(includes cell shift)" if cell_kw else
-                 f"  f={catseye_fox_li.f_eff:.4f}mm, "
                  f"BFD={catseye_fox_li.BFD:.4f}mm")
 
         # Retune cavity defaults for the new asphere so we don't leave the
@@ -3438,7 +3337,7 @@ class FinesseSweepGUI:
         loading a new asphere into a cavity sized for the previous one is
         liable to produce 'No stable region found' errors at sweep time."""
         M_fwd_a = catseye_fox_li.M_fwd_lens
-        BFD_a = catseye_fox_li.BFD            # cell-adjusted if a cell is loaded
+        BFD_a = catseye_fox_li.BFD
         f_eff_a = catseye_fox_li.f_eff
         ct_a = catseye_fox_li.ct
 

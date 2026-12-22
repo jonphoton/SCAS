@@ -365,46 +365,6 @@ def parse_zmx(filepath, wavelength_mm=780e-6):
             f_eff = -1.0 / M[1, 0]
             bfd = -M[0, 0] / M[1, 0]
 
-    # ---- Optional trailing window (cell) ----
-    # Look for another glass region AFTER the lens.  The cell is required to
-    # be two flat surfaces with a single glass region between them; the air
-    # gap from the lens output to the cell's front face is the DISZ of S2.
-    cell = None
-    sorted_idx = sorted(surfaces.keys())
-    for idx in sorted_idx:
-        if idx <= s2_idx:
-            continue
-        if surfaces[idx]['glass'] is None:
-            continue
-        cs1 = surfaces[idx]
-        cs2_idx = idx + 1
-        if cs2_idx not in surfaces:
-            break
-        cs2 = surfaces[cs2_idx]
-        # Must be two flat surfaces (CURV=0)
-        if abs(cs1['curv']) > 1e-12 or abs(cs2['curv']) > 1e-12:
-            break
-        cell_glass_name = cs1['glass']
-        cell_n = glass_index(cell_glass_name, wavelength_mm)
-        # air_gap_before = DISZ of the surface JUST before the cell glass (s2 or further)
-        # In a simple "lens + cell" file we collapse any flat air surfaces between
-        # lens S2 and the cell front into a single distance.
-        air_gap_before = 0.0
-        for k in range(s2_idx, idx):
-            if surfaces[k]['disz'] not in (float('inf'),):
-                air_gap_before += surfaces[k]['disz']
-        cell = {
-            'thickness': cs1['disz'],
-            'glass_name': cell_glass_name,
-            'n_glass': cell_n,
-            'air_gap_before': air_gap_before,
-            'vacuum_after': cs2['disz'],
-            'clear_ap': 2.0 * cs1['diam'] if cs1['diam'] > 0 else 0.0,
-            's1_idx': idx,
-            's2_idx': cs2_idx,
-        }
-        break
-
     # De-duplicate wavelengths
     wl_unique = sorted(set(w for w in wavelengths if w > 0))
 
@@ -422,7 +382,6 @@ def parse_zmx(filepath, wavelength_mm=780e-6):
         'n_glass': n_glass,
         'f_eff': f_eff,
         'BFD': bfd,
-        'cell': cell,
         'wavelengths': wl_unique,
         'surfaces': surfaces,
     }
@@ -465,12 +424,5 @@ if __name__ == '__main__':
     if result['f_eff'] is not None:
         print(f"  f_eff = {result['f_eff']:.4f} mm")
         print(f"  BFD = {result['BFD']:.4f} mm")
-    if result.get('cell'):
-        c = result['cell']
-        n_str = f"{c['n_glass']:.4f}" if c['n_glass'] else "?"
-        print(f"  Cell: t = {c['thickness']:.4f} mm, glass = {c['glass_name']} "
-              f"(n={n_str})")
-        print(f"        air gap before = {c['air_gap_before']:.4f} mm, "
-              f"vacuum after = {c['vacuum_after']:.4f} mm")
     if result['wavelengths']:
         print(f"  File wavelengths: {[f'{w*1e3:.0f}nm' for w in result['wavelengths'][:3]]}")

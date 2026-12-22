@@ -10,7 +10,9 @@ results grid on the right. Settings persist between runs in
 
 ## 1. Cavity topology
 
-One checkbox, **Telescope**, picks between the two builds.
+One checkbox, **Telescope**, picks between the two builds. Both use the
+stock asphere (AFL12-18, the original asphericon singlet) in air, with
+nothing between the lens and the focus.
 
 ### Telescope off — the simple catseye
 
@@ -35,8 +37,8 @@ M1 --d1 = BFD + eps-- S2[Asphere]S1 --d_tele-- [Tube] --d_relay--
 The asphere is **flipped** (S2 faces M1) so it sits in the catseye arm
 carrying the small waist on M1; the tube lens and the microlens form a
 magnifying telescope toward M2. Every lenslet of the array sees the same
-geometry, so one cell is solved and the array pitch enters only as an
-aperture (**Micro aperture**, the cell *radius* in mm).
+geometry, so one lenslet cell is solved and the array pitch enters only as
+an aperture (**Micro aperture**, the cell *radius* in mm).
 
 At the stock build — f_u = 4.8 mm, beta = 0.5 — the mode is w = 2.19 mm at
 the asphere and 1.15 um at M1, and the stability window is only about

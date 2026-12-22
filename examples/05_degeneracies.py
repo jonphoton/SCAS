@@ -46,12 +46,13 @@ resonant, and the eigenmode acquires a real admixture of high-order modes
 whose skirts reach much further out in radius -- the n = 8 content rises
 four orders of magnitude. THAT is what the stop clips.
 
-THE PROOF. Open the aperture and the spike leaves: the script runs the
-degeneracy at a working stop and at an effectively infinite one over a
-ladder of N_max, and the infinite-stop loss falls towards zero while the
-working-stop loss converges to a real value. An unapertured round trip is
-unitary however degenerate it is. Degeneracy alone costs nothing;
-degeneracy plus a stop costs a lot.
+THE PROOF. Imagine the lens were infinitely large and could not clip at
+all: the spike leaves. The script runs the degeneracy twice over a ladder
+of N_max -- once at a realistic stop, once with the stop pushed so far
+outside the mode that nothing is ever intercepted -- and the no-clipping
+loss falls towards zero while the realistic one converges to a real value.
+A round trip that clips nothing is unitary however degenerate it is.
+Degeneracy alone costs nothing; degeneracy plus a stop costs a lot.
 
     python3 examples/05_degeneracies.py          # ~2 min
 """
@@ -66,7 +67,7 @@ import catseye_fox_li as cfl
 
 L_CAVITY = 500.0            # mm
 AP_WORK = 1.5               # mm, a working stop: a/w ~ 3
-AP_OPEN = 20.0              # mm, effectively no stop
+AP_NOCLIP = 20.0            # mm, so far outside the mode nothing clips
 N_SCAN = 20
 N_LADDER = (10, 12, 14, 16, 20, 24, 28)
 N_CONTENT = 20
@@ -178,7 +179,7 @@ def main():
     print(f"  the r^4 (spherical) term drives dn = 4; dn = 6 needs r^6 and "
           f"is far weaker.")
 
-    # --- is it clipping? open the stop ---------------------------------
+    # --- is it clipping? repeat with a lens that cannot clip ----------
     e_on = strongest['eps_meas']
     e_off = e_on - 0.0045
     g_on = C.simple_geometry(e_on, L_CAVITY)
@@ -188,14 +189,14 @@ def main():
     print(f"  w_S1 = {g_on['w_S1']:.4f} vs {g_off['w_S1']:.4f} mm -- the "
           f"fundamental is the same size.\n")
     print(f"     {'N_max':>6} {'a=%.1f on' % AP_WORK:>12} "
-          f"{'a=%.1f off' % AP_WORK:>12} {'a=%.0f on' % AP_OPEN:>12} "
-          f"{'a=%.0f off' % AP_OPEN:>12}")
+          f"{'a=%.1f off' % AP_WORK:>12} {'no clip, on':>12} "
+          f"{'no clip, off':>12}")
     lad = {k: [] for k in ('wk_on', 'wk_off', 'op_on', 'op_off')}
     for N in N_LADDER:
         row = [C.solve_fundamental(dict(gg, aperture_radius=a),
                                    N_max=N, mode='weyl')[0]
                for gg, a in ((g_on, AP_WORK), (g_off, AP_WORK),
-                             (g_on, AP_OPEN), (g_off, AP_OPEN))]
+                             (g_on, AP_NOCLIP), (g_off, AP_NOCLIP))]
         for k, v in zip(('wk_on', 'wk_off', 'op_on', 'op_off'), row):
             lad[k].append(v)
         print(f"     {N:6d} {row[0]:12.3e} {row[1]:12.3e} "
@@ -206,9 +207,9 @@ def main():
           f"-> F = {C.finesse(c_on):.0f}")
     print(f"     With the stop, off:            {c_off:.2e}  "
           f"-> F = {C.finesse(c_off):.0f}")
-    print(f"     Without the stop, on:          {lad['op_on'][-1]:.1e}, "
+    print(f"     Lens unable to clip, on:       {lad['op_on'][-1]:.1e}, "
           f"and still falling with N_max.")
-    print(f"     An unapertured round trip is unitary no matter how")
+    print(f"     A round trip that clips nothing is unitary no matter how")
     print(f"     degenerate it is, so that last column is basis truncation,")
     print(f"     not physics. The degeneracy costs nothing on its own; the")
     print(f"     stop cutting the content it mixes in costs everything.")

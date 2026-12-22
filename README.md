@@ -58,6 +58,22 @@ python3 examples/02_cavity_array.py          # ~30 s, the headline result
 
 ---
 
+## The lens
+
+The asphere throughout is **AFL12-18** (`src/AFL12-18.zmx`): the original
+asphericon singlet, R1 = 5.347 mm, k = -0.695, six even aspheric terms,
+spherical back R2 = -18 mm, 7.5 mm centre thickness, 11.25 mm clear
+aperture, fused silica at 780 nm. `data/` holds the measured height maps of
+its two surfaces.
+
+It is used here **in air, with nothing between the lens and the focus** —
+no vacuum-cell window of any kind. It was not designed to focus through
+one, and SCAS does not model one: every number below is for the bare
+singlet.
+
+(Elsewhere in this README "cell" always means one *cell of the microlens
+array* — a lenslet and its share of the pitch — never a vacuum cell.)
+
 ## The two geometries
 
 ### Simple catseye
@@ -78,8 +94,8 @@ M1(planar) --d1-- S2[Asphere]S1 --d_tele-- [Tube] --d_relay--
 
 The asphere is flipped so it sits in the catseye arm carrying the small
 waist on M1; the tube lens and the microlens array form a magnifying
-telescope toward M2. Every lenslet sees the same geometry, so one cell is
-solved and the array pitch enters as an aperture.
+telescope toward M2. Every lenslet sees the same geometry, so one lenslet
+cell is solved and the array pitch enters as an aperture.
 
 Nothing in the build is hand-entered — `d_tele`, `d_relay` and `d1` are all
 solved from the two lens prescriptions.
@@ -180,7 +196,8 @@ And it is not that the mode got bigger: `w_S1` is flat to four digits
 across the spike, so the Gaussian clip law predicts a smooth loss and
 misses it by 19,000×. What changes is the eigenmode's *content* — on
 resonance it takes on orders 4, 8, 12, whose skirts reach far enough out to
-be clipped. Open the aperture and the spike goes away entirely.
+be clipped. Imagine the lens infinitely large so that nothing can clip,
+and the spike goes away entirely.
 
 ### Field of view, and what "field of view" means
 

@@ -40,8 +40,10 @@ WHY THE FINESSE LIES. A wavefront aberration is a PHASE screen, and phase
 screens are unitary: they move light around in angle without destroying
 any. A comatic mode is still a perfectly good eigenmode and it circulates
 forever. Aberration becomes loss only when an aperture intercepts the light
-it has pushed outwards -- which is why, with the array cell removed, the
-finesse here barely moves while the spot visibly degrades. The same fact
+it has pushed outwards -- which is why, with the array cell stop not
+applied, the finesse here barely moves while the spot visibly degrades.
+(The asphere rim is still there, at a/w = 2.57; it is simply loose enough
+that very little reaches it.) The same fact
 appears in example 2 for form error and in example 5 for degeneracies: in
 this cavity, nothing is a loss until something clips it.
 
@@ -99,7 +101,9 @@ def main():
     print(f"    Strehl is flat to well under a percent -- it converges much")
     print(f"    faster than the finesse does. Using N_max = {N_MAX}.\n")
 
-    # --- the sweep, cell removed so clipping cannot confuse the issue ---
+    # --- the sweep, with the array cell stop not applied so that
+    # clipping cannot confuse the issue. The asphere rim still bounds the
+    # mode, but loosely (a/w = 2.57), so almost nothing is intercepted.
     rows = []
     for dm in OFFSETS:
         g = C.geometry(cfg, delta_micro=dm, ap_micro=0.0)
@@ -118,8 +122,9 @@ def main():
     # the rms an unaberrated Gaussian of this waist would have, for scale
     rms_ideal = wM1 / np.sqrt(2.0)
 
-    print("  array cell REMOVED, so nothing clips and the only thing that")
-    print("  can change the spot is aberration:")
+    print("  array cell stop NOT applied -- only the asphere rim is left,")
+    print("  and it is loose, so aberration is essentially the only thing")
+    print("  that can change the spot:")
     print(f"    {'offset':>8} {'paraxial w_M1':>14} {'actual rms':>11} "
           f"{'rms/ideal':>10} {'Strehl':>8} {'F':>9}")
     for r, ri in zip(rows, rms_ideal):
@@ -237,8 +242,9 @@ def _plot(rows, dm, F, st, rms, rms_ideal, wM1):
 
     fig.suptitle('Off axis, only the Strehl tracks the focus: the paraxial '
                  'waist moves the WRONG WAY and the finesse lags\n'
-                 '(array cell removed, so nothing clips — an aberration is '
-                 'a unitary phase screen and costs no power)', fontsize=11)
+                 '(array cell stop not applied — an aberration is a '
+                 'unitary phase screen and costs no power until clipped)',
+                 fontsize=11)
     fig.tight_layout()
     C.savefig(fig, '07_offaxis_focus.png')
 
