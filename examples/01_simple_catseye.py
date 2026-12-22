@@ -127,7 +127,7 @@ def main():
     gg = dict(g_best, aperture_radius=min(g_best['aperture_radius'], ap_t))
     _, _, _, v = C.solve_evec(gg, N_max=N_MAX, mode='weyl')
 
-    fig, axes = plt.subplots(1, 3, figsize=(13.8, 4.1))
+    fig, axes = plt.subplots(1, 3, figsize=(15.2, 5.3))
 
     ax = axes[0]
     for ap, col in zip(APERTURES, COLORS):
@@ -140,16 +140,16 @@ def main():
         ax.axvline(e * 1e3, color='#c9a0dc', lw=1.0, alpha=0.8, zorder=0)
     if degen:
         ax.text(degen[0][0] * 1e3, 0.5, ' mode degeneracy', rotation=90,
-                fontsize=7, color='#8a5fa8', va='top', ha='left')
+                fontsize=10, color='#8a5fa8', va='top', ha='left')
     ax.axhspan(1e-18, FLOOR, color='0.85', zorder=0)
-    ax.text(eps_ok.max() * 1e3 * 0.98, FLOOR / 20,
-            'numerical floor -- not physical', ha='right', va='top',
-            fontsize=7, color='0.35')
+    ax.text(eps_ok.max() * 1e3 * 0.03, FLOOR / 25,
+            'numerical floor — not physical', ha='left', va='top',
+            fontsize=11, color='0.3')
     ax.set_ylim(1e-12, 1.0)
     ax.set_xlabel('eps (um)')
     ax.set_ylabel('Round-trip loss')
     ax.set_title('Solid: solver.  Dotted: Gaussian clip estimate')
-    ax.legend(fontsize=8, loc='lower right')
+    ax.legend(fontsize=11, loc='lower right')
     ax.grid(True, alpha=0.3, which='both')
 
     ax = axes[1]
@@ -159,7 +159,7 @@ def main():
     ax.set_xlabel('eps (um)')
     ax.set_ylabel('w at S1 (mm)')
     ax.set_title('Mode size at the asphere')
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3)
 
     ax = axes[2]
@@ -175,8 +175,8 @@ def main():
     fig.colorbar(im, ax=ax, fraction=0.046, label='normalised intensity')
 
     fig.suptitle('Simple catseye: AFL12-18 asphere, 500 mm arm, '
-                 'no form error, no coating', fontsize=11)
-    fig.tight_layout()
+                 'no form error, no coating', fontsize=16, y=0.995)
+    fig.tight_layout(rect=[0, 0, 1, 0.92])
     C.savefig(fig, '01_simple_catseye.png')
 
 

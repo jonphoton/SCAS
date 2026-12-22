@@ -253,9 +253,9 @@ def main():
 def _plot(eps, psi, w, loss, est, excess, degs, strongest, lad,
           m_on, m_off, e_on, e_off):
     q = strongest['q']
-    fig = plt.figure(figsize=(14.0, 8.6))
-    gs = fig.add_gridspec(2, 2, hspace=0.33, wspace=0.24,
-                          left=0.06, right=0.98, top=0.89, bottom=0.07)
+    fig = plt.figure(figsize=(15.4, 9.8))
+    gs = fig.add_gridspec(2, 2, hspace=0.42, wspace=0.28,
+                          left=0.06, right=0.98, top=0.855, bottom=0.07)
 
     # (a) Gouy phase and the predicted crossings
     ax = fig.add_subplot(gs[0, 0])
@@ -268,15 +268,15 @@ def _plot(eps, psi, w, loss, est, excess, degs, strongest, lad,
                 color=col, ms=7, mew=2)
         ax.annotate(f"{d['p']}/{d['q']}", (d['eps'] * 1e3, d['ratio']),
                     textcoords='offset points', xytext=(6, -11),
-                    fontsize=8, color='#8a4a38' if even else '0.45')
+                    fontsize=11, color='#8a4a38' if even else '0.45')
     ax.plot([], [], 'o', color='#d98f7d', ms=7, label='even q — allowed')
     ax.plot([], [], 'x', color='0.65', ms=7, mew=2,
             label='odd q — parity forbidden')
     ax.set_xlabel('eps (um)')
     ax.set_ylabel(r'round-trip Gouy phase  $\psi / 2\pi$')
     ax.set_title(r'Predicted, not fitted: $n{+}q$ resonates where '
-                 r'$q\psi = 2\pi p$', fontsize=10)
-    ax.legend(fontsize=8, loc='lower right')
+                 r'$q\psi = 2\pi p$', fontsize=13)
+    ax.legend(fontsize=11, loc='lower right')
     ax.grid(True, alpha=0.3)
 
     # (b) the loss, against the ordinary clipping law
@@ -290,14 +290,14 @@ def _plot(eps, psi, w, loss, est, excess, degs, strongest, lad,
         ax.axvline(d['eps'] * 1e3, color='#d98f7d' if even else '0.78',
                    lw=1.1 if even else 0.9, alpha=0.9)
         ax.annotate(f"n+{d['q']}", (d['eps'] * 1e3, loss.max() * 2.2),
-                    rotation=90, fontsize=7, ha='right', va='top',
+                    rotation=90, fontsize=10, ha='right', va='top',
                     color='#8a4a38' if even else '0.5')
     ax.set_ylim(loss[loss > 0].min() / 4, loss.max() * 9)
     ax.set_xlabel('eps (um)')
     ax.set_ylabel('round-trip loss')
     ax.set_title('Ideal asphere, ideal coating: the loss spikes anyway',
-                 fontsize=10)
-    ax.legend(fontsize=8, loc='lower left')
+                 fontsize=13)
+    ax.legend(fontsize=11, loc='lower left')
     ax.grid(True, alpha=0.3, which='both')
 
     # (c) excess over the clipping law — the trend removed
@@ -311,13 +311,13 @@ def _plot(eps, psi, w, loss, est, excess, degs, strongest, lad,
                    lw=1.1 if even else 0.9, alpha=0.9)
     ax.annotate(f"n+{q}\n{strongest['excess']:.0f}x",
                 (strongest['eps'] * 1e3, strongest['excess']),
-                textcoords='offset points', xytext=(10, -4), fontsize=9,
+                textcoords='offset points', xytext=(10, -4), fontsize=12,
                 color='#8a4a38')
     ax.set_xlabel('eps (um)')
     ax.set_ylabel('loss / Gaussian-clip law')
     ax.set_title('Divide out ordinary clipping and one degeneracy is left',
-                 fontsize=10)
-    ax.legend(fontsize=8, loc='upper right')
+                 fontsize=13)
+    ax.legend(fontsize=11, loc='upper right')
     ax.grid(True, alpha=0.3, which='both')
 
     # (d) the eigenmode content
@@ -336,13 +336,13 @@ def _plot(eps, psi, w, loss, est, excess, degs, strongest, lad,
     ax.set_xlabel('transverse order  n = nx + ny')
     ax.set_ylabel('fraction of eigenmode power')
     ax.set_title(f'On degeneracy the mode takes on order n+{q} and its\n'
-                 f'multiples; odd orders stay empty (parity)', fontsize=10)
-    ax.legend(fontsize=8, loc='upper right')
+                 f'multiples; odd orders stay empty (parity)', fontsize=13)
+    ax.legend(fontsize=11, loc='upper right')
     ax.grid(True, alpha=0.3, axis='y', which='both')
 
     fig.suptitle('Transverse-mode degeneracies with a perfect asphere: '
                  'predicted from the Gouy phase, paid for at the aperture',
-                 fontsize=12)
+                 fontsize=16, y=0.985)
     C.savefig(fig, '05_degeneracies.png')
 
 

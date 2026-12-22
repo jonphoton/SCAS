@@ -172,13 +172,18 @@ def main():
     print(f"  Only the last one is about the spot. The solver's mode at M1")
     print(f"  answers the first question, not the third -- see the header.")
 
-    _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim)
+    um_per_mm = C.atom_plane_scale(cfg)
+    print(f"\n  (one mm of lenslet offset moves the focus "
+          f"{um_per_mm:.2f} um at the atom plane)")
+    _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim,
+          um_per_mm)
 
 
-def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim):
-    fig = plt.figure(figsize=(14.4, 8.6))
-    gs = fig.add_gridspec(2, 3, hspace=0.36, wspace=0.28,
-                          left=0.06, right=0.98, top=0.87, bottom=0.08)
+def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim,
+          um_per_mm):
+    fig = plt.figure(figsize=(15.2, 10.6))
+    gs = fig.add_gridspec(2, 3, hspace=0.52, wspace=0.30,
+                          left=0.065, right=0.98, top=0.845, bottom=0.055)
 
     # (a) the metrics, each relative to on-axis
     ax = fig.add_subplot(gs[0, :2])
@@ -194,13 +199,14 @@ def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim):
         ax.axvline(lim, color='#c0392b', ls='--', lw=1.3, alpha=0.7)
         ax.annotate(f'Strehl 0.8 at {lim:.2f} mm', (lim, 1.0),
                     textcoords='offset points', xytext=(8, -12),
-                    fontsize=8.5, color='#c0392b')
+                    fontsize=11.5, color='#c0392b')
     ax.axhline(1.0, color='0.6', lw=1, ls=':')
     ax.set_xlabel('lenslet offset (mm)')
     ax.set_ylabel('relative to on-axis')
     ax.set_title('Four metrics. Only one of them is about the focus.',
-                 fontsize=11)
-    ax.legend(fontsize=8.5, loc='lower left')
+                 fontsize=14, pad=32)
+    C.add_atom_axis(ax, um_per_mm)
+    ax.legend(fontsize=11.5, loc='lower left')
     ax.grid(True, alpha=0.3)
 
     # (b) why the finesse survives: one pass vs round trip
@@ -216,9 +222,10 @@ def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim):
                label='Marechal $\\lambda/14$')
     ax.set_xlabel('field tilt (mrad)')
     ax.set_ylabel('WFE (waves RMS)')
-    ax.set_title('The cancellation that saves\nthe finesse, not the focus',
-                 fontsize=10)
-    ax.legend(fontsize=7.5, loc='lower right')
+    ax.set_title('The cancellation that saves the finesse',
+                 fontsize=13, pad=32)
+    C.add_atom_axis_from_tilt(ax)
+    ax.legend(fontsize=10.5, loc='lower right')
     ax.grid(True, alpha=0.3, which='both')
 
     # (c-e) the focus itself
@@ -244,13 +251,13 @@ def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim):
         ax.set_title(f"offset {r['dm']:.1f} mm,  tilt "
                      f"{abs(r['th'])*1e3:.1f} mrad\n"
                      f"Strehl {p['strehl']:.3f}   (finesse {r['F']:.0f})",
-                     fontsize=10)
+                     fontsize=13)
 
-    fig.suptitle('Off axis the focus goes comatic while the finesse holds: '
-                 'the catseye cancels the coma only AFTER the focus\n'
-                 '(dashed circle: the ideal waist. Computed by Fourier '
-                 'optics from the ray-traced pupil, no modal basis.)',
-                 fontsize=11)
+    fig.suptitle('Off axis the focus goes comatic while the finesse holds '
+                 '— the catseye cancels the coma only AFTER the focus\n'
+                 'Dashed circle: the ideal waist. Focus computed by Fourier '
+                 'optics from the ray-traced pupil, no modal basis.',
+                 fontsize=16, y=0.985)
     C.savefig(fig, '07_offaxis_focus.png')
 
 

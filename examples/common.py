@@ -499,6 +499,66 @@ def finesse(loss):
     return np.inf if loss <= 0 else np.pi * np.sqrt(1.0 - loss) / loss
 
 
+def use_plot_style():
+    """Readable defaults. Called on import; the figures are meant to be
+    looked at on a page, not squinted at."""
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({
+        'font.size': 13,
+        'axes.titlesize': 14,
+        'axes.labelsize': 13.5,
+        'xtick.labelsize': 12,
+        'ytick.labelsize': 12,
+        'legend.fontsize': 11,
+        'figure.titlesize': 16,
+        'axes.titlepad': 9,
+        'lines.linewidth': 2.0,
+        'lines.markersize': 6,
+    })
+
+
+def atom_plane_scale(cfg):
+    """Microns at the small-waist plane per mm of lenslet offset.
+
+    Exact and linear: the chief ray entering the asphere at field angle
+    theta lands at f_eff * theta on the focal plane, and the ray trace
+    agrees with that to five digits. For the stock build it is 33.2 um per
+    mm, so one 150.6 um lenslet cell steps the focus by 5.00 um.
+
+    (Do not use the `delta_S1 - theta_S1 * d1` form that appears in some
+    plotting code: it propagates the ray from S1 to M1 as if the asphere
+    were not in the way and comes out ~5x short.)
+    """
+    g = geometry(cfg, delta_micro=1.0, ap_micro=0.0)
+    return abs(cfl.f_eff * g['theta_S1']) * 1e3
+
+
+def add_atom_axis(ax, um_per_mm, label='atom plane offset (um)'):
+    """Top axis in microns at the small-waist plane, beside a mm x-axis."""
+    sec = ax.secondary_xaxis(
+        'top', functions=(lambda x: x * um_per_mm,
+                          lambda u: u / max(um_per_mm, 1e-30)))
+    sec.set_xlabel(label, fontsize=12.5, labelpad=6)
+    sec.tick_params(labelsize=11)
+    return sec
+
+
+def add_atom_axis_from_tilt(ax, label='atom plane offset (um)'):
+    """Same, for an axis whose units are field tilt in mrad.
+
+    The focus sits at f_eff * theta, so mrad -> um is just f_eff in mm.
+    """
+    f_mm = cfl.f_eff
+    sec = ax.secondary_xaxis(
+        'top', functions=(lambda t: t * f_mm, lambda u: u / f_mm))
+    sec.set_xlabel(label, fontsize=12.5, labelpad=6)
+    sec.tick_params(labelsize=11)
+    return sec
+
+
+use_plot_style()
+
+
 def savefig(fig, name):
     os.makedirs(IMAGES, exist_ok=True)
     out = os.path.join(IMAGES, name)

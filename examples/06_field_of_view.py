@@ -166,13 +166,17 @@ def main():
     print(f"  {wM1[0]*1e3:.4f} -> {wM1.min()*1e3:.4f} um. Read alone it says "
           f"the focus improves.")
 
+    um_per_mm = C.atom_plane_scale(cfg)
+    print(f"\n  (one mm of lenslet offset moves the focus "
+          f"{um_per_mm:.2f} um at the atom plane; one {PITCH_MM*1e3:.1f} um"
+          f" cell steps it {um_per_mm*PITCH_MM:.2f} um)")
     _plot(dm, F, S, wS1, wM1, th, dm_o, F_o, wall, F_half, S_lim,
-          binding, which)
+          binding, which, um_per_mm)
 
 
 def _plot(dm, F, S, wS1, wM1, th, dm_o, F_o, wall, F_half, S_lim,
-          binding, which):
-    fig, axes = plt.subplots(1, 3, figsize=(14.4, 4.5))
+          binding, which, um_per_mm):
+    fig, axes = plt.subplots(1, 3, figsize=(15.4, 5.6))
 
     def walls(ax):
         if np.isfinite(wall):
@@ -192,8 +196,9 @@ def _plot(dm, F, S, wS1, wM1, th, dm_o, F_o, wall, F_half, S_lim,
     walls(ax)
     ax.set_xlabel('lenslet offset (mm)')
     ax.set_ylabel('Finesse')
-    ax.set_title('Finesse: mostly the cell clipping', fontsize=10)
-    ax.legend(fontsize=7.5, loc='lower left')
+    ax.set_title('Finesse: mostly the cell clipping', fontsize=13)
+    C.add_atom_axis(ax, um_per_mm)
+    ax.legend(fontsize=10.5, loc='lower left')
     ax.grid(True, alpha=0.3, which='both')
 
     ax = axes[1]
@@ -206,8 +211,9 @@ def _plot(dm, F, S, wS1, wM1, th, dm_o, F_o, wall, F_half, S_lim,
     walls(ax)
     ax.set_xlabel('lenslet offset (mm)')
     ax.set_ylabel('Strehl at the small-waist plane')
-    ax.set_title('Focal quality: this is what binds', fontsize=10)
-    ax.legend(fontsize=7.5, loc='upper right')
+    ax.set_title('Focal quality: this is what binds', fontsize=13)
+    C.add_atom_axis(ax, um_per_mm)
+    ax.legend(fontsize=10.5, loc='upper right')
     ax.grid(True, alpha=0.3)
 
     ax = axes[2]
@@ -223,12 +229,13 @@ def _plot(dm, F, S, wS1, wM1, th, dm_o, F_o, wall, F_half, S_lim,
     walls(ax)
     ax.set_title('The mode grows at the lens while the paraxial\n'
                  'waist shrinks at the focus — both misleading',
-                 fontsize=10)
+                 fontsize=13)
+    C.add_atom_axis(ax, um_per_mm)
     ax.grid(True, alpha=0.3)
 
-    fig.suptitle('Field of view: three edges, and the one that binds is the '
-                 'focus — not the finesse', fontsize=12)
-    fig.tight_layout()
+    fig.suptitle('Field of view: three edges, and the one that binds is '
+                 'the focus — not the finesse', fontsize=16, y=0.995)
+    fig.tight_layout(rect=[0, 0, 1, 0.945])
     C.savefig(fig, '06_field_of_view.png')
 
 
