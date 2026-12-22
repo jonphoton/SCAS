@@ -1,0 +1,2397 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,patterns,decorations.markings,calc}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage{siunitx}
+\usepackage{float}
+
+\newcommand{\eig}{\lambda}
+\newcommand{\gouy}{\alpha}
+\newcommand{\half}{\tfrac{1}{2}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\OPL}{\mathrm{OPL}}
+\newcommand{\FrFT}{\mathcal{F}}
+\newcommand{\tr}{\mathrm{Tr}}
+\newcommand{\BW}{\mathbf{B}}
+\newcommand{\MRT}{\mathbf{M}_{\mathrm{RT}}}
+
+\title{WaveTrace: Modal Eigenmode Analysis\\of Catseye Optical Cavities\\with Aspheric Intracavity Lenses}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document describes a numerical framework for computing the diffraction-limited
+eigenmodes and finesse of catseye optical cavities containing thick aspheric
+singlet lenses.  The code computes the cavity round-trip operator in a
+Hermite--Gaussian modal basis, incorporating ray-traced wavefront aberrations,
+finite aperture clipping, angle-dependent Seidel corrections via multi-plane
+phase screens, and random mirror form errors.  We describe the physical system,
+the algorithms used, the design rationale, and a detailed analysis of where
+computational resources are spent.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%% ============================================================
+\section{Introduction and Physical System}
+\label{sec:intro}
+%% ============================================================
+
+\subsection{The Catseye Cavity}
+
+The system under study is a \emph{catseye} Fabry--P\'erot cavity: two flat
+mirrors separated by a long optical path, with an aspheric singlet lens
+positioned near one end.  The lens focuses light retroreflected from the nearby
+flat mirror (M2) back through the cavity toward the distant flat mirror (M1).
+The catseye geometry provides alignment insensitivity---small tilts of M2
+displace the return beam but do not steer it out of the cavity---making it
+attractive for precision metrology.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, scale=0.9]
+  % M1
+  \draw[fill=blue!15] (0, -1.5) rectangle (0.15, 1.5);
+  \node[above] at (0.07, 1.5) {M1};
+  % Long arm
+  \draw[<->] (0.15, -1.8) -- node[below]{\small $d_1$ (long arm)} (7.5, -1.8);
+  % Lens body
+  \draw[fill=cyan!20, rounded corners=1pt] (7.5, -1.2) rectangle (8.3, 1.2);
+  \node[above] at (7.9, 1.25) {Asphere};
+  % S1 surface (curved)
+  \draw[thick, blue] (7.5, -1.2) .. controls (7.2, 0) .. (7.5, 1.2);
+  \node[left, font=\small] at (7.15, 0) {S1};
+  % S2 surface (slightly curved)
+  \draw[thick, blue] (8.3, -1.2) .. controls (8.45, 0) .. (8.3, 1.2);
+  \node[right, font=\small] at (8.5, 0) {S2};
+  % Short arm
+  \draw[<->] (8.3, -1.8) -- node[below]{\small $d_2 = \mathrm{BFD} + \varepsilon$} (11.5, -1.8);
+  % M2
+  \draw[fill=blue!15] (11.5, -1.5) rectangle (11.65, 1.5);
+  \node[above] at (11.57, 1.5) {M2};
+  % Beam
+  \draw[red!60, dashed] (0.15, 0) -- (7.5, 0) -- (8.3, 0) -- (11.5, 0);
+  % BFP marker
+  \draw[thin, gray, dashed] (11.0, -1.0) -- (11.0, 1.0);
+  \node[below, gray, font=\footnotesize] at (11.0, -1.0) {BFP};
+\end{tikzpicture}
+\caption{Simple catseye cavity layout.  The aspheric lens (surfaces S1, S2)
+  sits near flat mirror M2.  The displacement $\varepsilon$ of M2 from the
+  back focal plane (BFP) tunes the cavity.}
+\label{fig:cavity-simple}
+\end{figure}
+
+\subsection{Cavity Parameters}
+
+\begin{itemize}
+\item \textbf{Wavelength:}  $\lambda = \SI{780}{nm}$ (near-infrared).
+\item \textbf{Lens:}  Modified Thorlabs AFL12-18 aspheric singlet.
+  Surface~S1 is an even asphere with radius of curvature $R_1 = \SI{5.347}{mm}$,
+  conic constant $\kappa_1 = -0.695$, and even polynomial coefficients through
+  14th order.  Surface~S2 is spherical with $R_2 = \SI{-18.0}{mm}$.
+  Center thickness $c_t = \SI{7.5}{mm}$ in fused silica ($n \approx 1.458$
+  at $\SI{780}{nm}$, via the Malitson Sellmeier formula).  Clear aperture
+  $\SI{11.25}{mm}$ diameter.
+\item \textbf{Cavity length:}  $L = d_1 + c_t + d_2$, with the long arm
+  $d_1$ ranging from \SI{500}{mm} to \SI{10}{m}.
+\item \textbf{Epsilon ($\varepsilon$):}  M2 displacement from the back focal
+  plane (BFP) of the lens.  The air gap is
+  $d_2 = \mathrm{BFD} + \varepsilon$, where
+  $\mathrm{BFD} \approx \SI{37}{mm}$ is the back focal distance.
+  The cavity is stable for $\varepsilon$ within a narrow range
+  (typically $\pm\SI{5}{mm}$); outside this window the round-trip ABCD
+  matrix has $|\half\tr(\mathbf{M}_\mathrm{RT})| \geq 1$ and no
+  bound eigenmode exists.
+\end{itemize}
+
+\subsection{Telescope Configuration (Flipped Asphere)}
+\label{sec:telescope}
+
+For applications requiring a very small beam waist at one end mirror
+(e.g., tight focusing to a sub-micron spot), a magnifying telescope is
+inserted between the aspheric lens and the far end mirror~M2.
+Critically, the asphere is \emph{flipped}: surface~S2 faces the nearby
+mirror~M1, and surface~S1 faces the telescope.  This places the asphere
+in the \emph{catseye arm}---the short arm containing the
+$\sim\!\SI{1}{\micro m}$ waist on~M1---rather than in the telescope arm.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, scale=0.75]
+  % M1
+  \draw[fill=blue!15] (0, -1.0) rectangle (0.12, 1.0);
+  \node[above] at (0.06, 1.05) {\small M1};
+  % d1
+  \draw[<->] (0.12, -1.5) -- node[below,font=\scriptsize]{$d_1 = \mathrm{BFD}+\varepsilon$} (2.2, -1.5);
+  % Asphere (flipped: S2 faces M1, S1 faces telescope)
+  \draw[fill=cyan!20, rounded corners=1pt] (2.2, -0.85) rectangle (2.9, 0.85);
+  \node[above,font=\small] at (2.55, 0.9) {Asph};
+  % S2 label (left, faces M1 — gentle curve, R2=-18mm, bulges left)
+  \draw[thick, blue] (2.2, -0.85) .. controls (2.08, 0) .. (2.2, 0.85);
+  \node[left, font=\scriptsize] at (2.05, 0) {S2};
+  % S1 label (right, faces telescope — strong curve, R1=5.3mm, bulges right)
+  \draw[thick, blue] (2.9, -0.85) .. controls (3.15, 0) .. (2.9, 0.85);
+  \node[right, font=\scriptsize] at (3.18, 0) {S1};
+  % d_tele
+  \draw[<->] (2.9, -1.5) -- node[below,font=\scriptsize]{$d_\mathrm{tele}$} (5.8, -1.5);
+  % Relay
+  \draw[fill=green!15] (5.8, -0.65) rectangle (6.2, 0.65);
+  \node[above,font=\small] at (6.0, 0.7) {Relay};
+  % d_relay
+  \draw[<->] (6.2, -1.5) -- node[below,font=\scriptsize]{$d_\mathrm{relay}$} (8.5, -1.5);
+  % Microlens
+  \draw[fill=orange!20] (8.5, -0.45) rectangle (8.8, 0.45);
+  \node[above,font=\small] at (8.65, 0.5) {$\mu$-lens};
+  % d_micro
+  \draw[<->] (8.8, -1.5) -- node[below,font=\scriptsize]{$d_\mu = \beta f_\mu$} (10.5, -1.5);
+  % M2
+  \draw[fill=blue!15] (10.5, -1.0) rectangle (10.62, 1.0);
+  \node[above] at (10.56, 1.05) {\small M2};
+  % Beam
+  \draw[red!60, dashed] (0.12, 0) -- (2.2, 0) -- (2.9, 0) -- (5.8, 0) -- (6.2, 0) -- (8.5, 0) -- (8.8, 0) -- (10.5, 0);
+  % tiny waist indicator
+  \draw[red!60, thin] (0.0, 0.08) -- (0.12, 0.0) -- (0.0, -0.08);
+  \node[below, font=\scriptsize, red!70] at (0.06, -0.15) {$w \sim \SI{1}{\micro m}$};
+\end{tikzpicture}
+\caption{Telescope catseye cavity with flipped asphere.  M1 carries the tiny
+  ($\sim\!\SI{1}{\micro m}$) waist; the asphere is in the catseye arm
+  (S2 faces~M1).  The relay lens and microlens form the telescope arm
+  toward~M2.  The microlens--M2 distance is $d_\mu = \beta\,f_\mu$ with
+  $\beta < 1$ to detune the micro catseye and break mode degeneracy.}
+\label{fig:cavity-tele}
+\end{figure}
+
+The physical layout is:
+\begin{equation}
+  \text{M1} \;
+  \xrightarrow{d_1} \;
+  \underset{\text{(flipped)}}{\text{S2\,--\,Asph\,--\,S1}} \;
+  \xrightarrow{d_\mathrm{tele}} \;
+  \text{Relay} \;
+  \xrightarrow{d_\mathrm{relay}} \;
+  \mu\text{-lens} \;
+  \xrightarrow{d_\mu} \;
+  \text{M2}
+\end{equation}
+with the key distances:
+\begin{itemize}
+  \item $d_1 = \mathrm{BFD} + \varepsilon \approx \SI{5.7}{mm}$
+    (M1 to S2 of asphere; this is the tuning parameter).
+  \item $d_\mathrm{tele} = \mathrm{FFD}_\mathrm{asph} +
+    \mathrm{FFD}_\mathrm{relay} \approx \SI{313}{mm}$
+    (S1 of asphere to S1 of relay; afocal condition).
+  \item $d_\mathrm{relay} = \mathrm{BFD}_\mathrm{relay} \approx \SI{302}{mm}$
+    (relay exit to microlens).
+  \item $d_\mu = \beta\,f_\mu$ (microlens to M2), with $\beta = 0.5$
+    giving $d_\mu \approx \SI{2.4}{mm}$.
+\end{itemize}
+
+The relay lens (loaded from a Zemax \texttt{.zmx} file) and asphere together
+form an afocal telescope with magnification $m = -F/f \approx -30$, where
+$F$ is the relay focal length and $f$ is the asphere focal length.  The
+microlens ($f_\mu \approx \SI{4.8}{mm}$) forms a \emph{detuned} catseye
+with~M2: at $\beta = 1$, the microlens--M2 system is a perfect
+retroreflector and the cavity is degenerate (all modes have the same
+round-trip phase).  Setting $\beta < 1$ breaks this degeneracy and
+enables a well-defined fundamental mode.
+
+At $\beta = 0.5$, $\varepsilon = 0$: $\half\tr(\MRT) \approx 0$
+(centered stability), $w_{S1} \approx \SI{2.19}{mm}$ (large collimated
+beam at S1), and $w_{M1} \approx \SI{1.15}{\micro m}$ (tiny waist at~M1),
+matching the analytical estimate
+$w_{M1} \approx (f/F)\sqrt{f_\mu \lambda / \pi}$.
+
+A transverse displacement $\delta_\mu$ of the microlens shifts the
+cavity eigenmode on the asphere surface, where it samples different
+local curvature due to the asphere's field curvature.
+
+\subsection{Goal: Cavity Finesse}
+
+The primary output is the cavity \emph{finesse}~$\mathcal{F}$, computed
+from the dominant eigenvalue~$\eig_0$ of the round-trip operator:
+\begin{equation}
+  \mathcal{F} = \frac{\pi}{2\,\arcsin\!\bigl(\sqrt{\mathcal{L}}/(2|\eig_0|)\bigr)},
+  \qquad
+  \mathcal{L} = 1 - |\eig_0|^2.
+  \label{eq:finesse}
+\end{equation}
+Here $\mathcal{L}$ is the round-trip power loss (from diffraction, clipping,
+and aberration-induced mode mismatch).  The code sweeps~$\varepsilon$ across
+the stability region and computes $\mathcal{F}(\varepsilon)$ for each point,
+optionally scanning over aperture sizes, microlens displacements, and
+ensembles of random form errors.
+
+
+%% ============================================================
+\section{Paraxial ABCD Foundation}
+\label{sec:abcd}
+%% ============================================================
+
+\subsection{Thick-Lens ABCD Matrix}
+
+The aspheric singlet is treated as a thick lens with ABCD matrix
+\begin{equation}
+  \mathbf{M}_\mathrm{lens} =
+  \underbrace{\begin{pmatrix} 1 & 0 \\ \frac{n_g - 1}{R_2} & \frac{n_g}{1}\end{pmatrix}}_{\text{refraction at S2}}
+  \underbrace{\begin{pmatrix} 1 & c_t/n_g \\ 0 & 1 \end{pmatrix}}_{\text{propagation in glass}}
+  \underbrace{\begin{pmatrix} 1 & 0 \\ \frac{1 - n_g}{R_1} & \frac{1}{n_g}\end{pmatrix}}_{\text{refraction at S1}},
+  \label{eq:abcd-lens}
+\end{equation}
+where we use the convention $\bigl(\begin{smallmatrix} y \\ \theta\end{smallmatrix}\bigr)_\mathrm{out}
+= \mathbf{M}\,\bigl(\begin{smallmatrix} y \\ \theta\end{smallmatrix}\bigr)_\mathrm{in}$
+with $\theta = \dd y/\dd z$.  For the telescope configuration, the compound ABCD
+is the product of matrices for all elements (asphere, free space, relay, free space,
+microlens).
+
+\subsection{Round-Trip and Stability}
+
+\paragraph{Simple mode.}
+The round-trip ABCD matrix from S1 back to S1 is
+\begin{equation}
+  \MRT = \mathbf{F}(2\,d_1)\;\mathbf{M}_\mathrm{short},
+  \label{eq:rt-simple}
+\end{equation}
+where $\mathbf{F}(d) = \bigl(\begin{smallmatrix}1 & d\\0 & 1\end{smallmatrix}\bigr)$
+is free-space propagation and $\mathbf{M}_\mathrm{short} =
+\tilde{\mathbf{M}}_\mathrm{lens}\,\mathbf{F}(2\,d_2)\,\mathbf{M}_\mathrm{lens}$
+is the short-arm round trip (S1~$\to$~M2~$\to$~S1, with
+$\tilde{\mathbf{M}}_\mathrm{lens}$ denoting the backward traversal of
+the lens).
+
+\paragraph{Telescope mode.}
+The round trip from S1 decomposes into a catseye arm and a telescope arm:
+\begin{equation}
+  \MRT = \mathbf{M}_\mathrm{tele,RT}\;\mathbf{M}_\mathrm{catseye},
+  \label{eq:rt-tele}
+\end{equation}
+where:
+\begin{align}
+  \mathbf{M}_\mathrm{catseye} &=
+    \tilde{\mathbf{M}}_\mathrm{asph}\;\mathbf{F}(2\,d_1)\;
+    \mathbf{M}_\mathrm{asph},
+  \label{eq:M-catseye}
+  \\
+  \mathbf{M}_\mathrm{tele,RT} &=
+    \mathbf{F}(d_\mathrm{tele})\;\tilde{\mathbf{M}}_\mathrm{relay}\;
+    \mathbf{F}(d_\mathrm{relay})\;\mathbf{M}_\mu\;
+    \mathbf{F}(2\,d_\mu)\;\mathbf{M}_\mu\;
+    \mathbf{F}(d_\mathrm{relay})\;\mathbf{M}_\mathrm{relay}\;
+    \mathbf{F}(d_\mathrm{tele}).
+  \label{eq:M-tele-RT}
+\end{align}
+Here $\mathbf{M}_\mathrm{asph}$ is the forward (S1$\to$S2) thick-lens
+matrix of the asphere, and the tilde denotes the backward (S2$\to$S1)
+traversal (obtained by swapping the $A$ and $D$ elements).
+The catseye arm wraps the asphere around M1; the telescope arm
+contains no asphere and traverses only the relay and microlens.
+This clean separation---a consequence of the flipped asphere
+layout---eliminates the need for reference-plane remapping.
+
+\paragraph{Stability and eigenmode.}
+The cavity is stable when $|\half\tr(\MRT)| < 1$.
+The eigenmode at S1 has complex beam parameter
+\begin{equation}
+  q_{S1} = \frac{2B_\mathrm{RT}}{(D_\mathrm{RT} - A_\mathrm{RT})
+  + i\sqrt{4 - (A_\mathrm{RT}+D_\mathrm{RT})^2}},
+\end{equation}
+giving beam waist $w_{S1} = \sqrt{\lambda\,\mathrm{Im}(q_{S1})/\pi}$
+and round-trip Gouy phase $\gouy_\mathrm{RT} = 2\arccos(\half\tr(\MRT))$.
+
+\subsection{Local ABCD for Displaced Beams}
+\label{sec:local-abcd}
+
+When the microlens is displaced by $\delta_\mu$, the cavity eigenmode shifts
+transversely on the asphere to position~$\delta_{S1}$.  The asphere's field
+curvature means the effective focal length changes at the displaced position.
+We compute the \emph{local} ABCD matrix at $(\delta_{S1}, \theta_{S1})$ via
+finite-difference Jacobian of the ray transfer:
+\begin{equation}
+  \mathbf{M}_\mathrm{local} \approx
+  \begin{pmatrix}
+    \partial y_\mathrm{out}/\partial y_\mathrm{in} &
+    \partial y_\mathrm{out}/\partial\theta_\mathrm{in} \\
+    \partial\theta_\mathrm{out}/\partial y_\mathrm{in} &
+    \partial\theta_\mathrm{out}/\partial\theta_\mathrm{in}
+  \end{pmatrix}\bigg|_{(y_0,\theta_0) = (\delta_{S1},\,\theta_{S1})}.
+\end{equation}
+This creates a chicken-and-egg problem ($\delta_{S1}$ depends on
+$\mathbf{M}_\mathrm{short}$, which depends on $\mathbf{M}_\mathrm{local}$),
+resolved by iteration: compute $\delta_{S1}$ with the on-axis ABCD, then
+refine the ABCD at that position, then recompute $\delta_{S1}$.
+This converges in 1--2 iterations.
+
+\paragraph{Off-axis displacement in telescope mode.}
+When $\delta_\mu \neq 0$, the eigenmode displacement at S1 is found by
+solving the fixed-point equation
+\begin{equation}
+  (\mathbf{I} - \MRT)\,
+  \begin{pmatrix} \delta_{S1} \\ \theta_{S1} \end{pmatrix}
+  = \boldsymbol{\delta}_\mathrm{tele,RT},
+  \label{eq:off-axis}
+\end{equation}
+where $\boldsymbol{\delta}_\mathrm{tele,RT}$ is the position--angle
+displacement produced by one round trip of the \emph{telescope arm only}
+(computed from augmented $3\times 3$ ABCD matrices that track
+transverse offsets).  Importantly, the augmented ABCD for the telescope arm
+uses $\mathbf{I}_{2\times 2}$ in place of the asphere matrix, because the
+asphere is in the catseye arm and does not participate in the displacement
+calculation.
+
+
+%% ============================================================
+\section{Wavefront Aberration from Ray Tracing}
+\label{sec:raytrace}
+%% ============================================================
+
+The paraxial ABCD model gives the correct beam size and Gouy phase but does
+not capture aberrations.  To include aberrations, we ray-trace through the
+actual aspheric surface and extract the wavefront error.
+
+\subsection{Meridional Ray Trace}
+
+A ray at height~$y$ and slope~$\theta$ on the S1 reference plane is traced
+through the thick lens to M2:
+\begin{enumerate}
+  \item \textbf{Surface intersection:}  Find the intersection of the ray
+    $y(z) = y_\mathrm{in} + \theta\,z$ with the aspheric surface
+    $z = \mathrm{sag}(|y|)$ via Newton iteration.  The sag function is
+    \begin{equation}
+      \mathrm{sag}(r) = \frac{c\,r^2}{1 + \sqrt{1-(1+\kappa)\,c^2 r^2}}
+      + \sum_{k} \alpha_k\,r^k,
+    \end{equation}
+    where $c = 1/R_1$, $\kappa$ is the conic constant, and $\alpha_k$ are
+    even asphere coefficients.
+  \item \textbf{Refraction (Snell's law):}  Compute the surface normal from
+    $\dd(\mathrm{sag})/\dd r$, apply vector Snell's law to get the refracted
+    direction in glass.
+  \item \textbf{Glass propagation:}  Propagate to surface S2 (Newton iteration
+    if S2 is curved).
+  \item \textbf{Second refraction:}  Snell's law at S2 (glass $\to$ air).
+  \item \textbf{Air propagation:}  Propagate to M2 at distance~$d_2$ from S2.
+  \item \textbf{OPL accumulation:}  Sum the optical path length
+    $\OPL = n_\mathrm{air}\,\ell_\mathrm{air,pre} + n_g\,\ell_\mathrm{glass}
+    + n_\mathrm{air}\,\ell_\mathrm{air,post}$.
+\end{enumerate}
+
+\subsection{Radial Aberration Table}
+
+For the position-dependent aberration, we trace rays at zero angle
+($\theta=0$) over a grid of heights $r \in [0, a]$ (where $a$ is the
+clear aperture radius) and compute
+\begin{equation}
+  W(r) = \OPL(r) - \OPL(0) - \half A_f C_f\,r^2,
+  \label{eq:W-radial}
+\end{equation}
+where $A_f = (\mathbf{F}(d_2)\,\mathbf{M}_\mathrm{lens})_{00}$
+and $C_f = (\mathbf{F}(d_2)\,\mathbf{M}_\mathrm{lens})_{10}$
+are the paraxial ray-transfer elements, and the subtracted quadratic is the
+paraxial OPD.  The residual $W(r)$ contains spherical aberration ($\propto r^4$)
+and higher-order terms.  This is applied as a phase screen
+$\exp(i k W(r))$ at the S1 surface.
+
+\subsection{Angle-Dependent Aberrations: Catseye Round-Trip OPL}
+
+For the catseye round trip (the arm containing the asphere and the nearby
+flat mirror), the full OPL depends on both position~$y$ and angle~$\theta$
+at S1.  In simple mode the catseye arm is S1$\to$M2$\to$S1; in telescope
+mode it is S1$\to$M1$\to$S1 (since the flipped asphere is in the catseye
+arm near M1).  In both cases:
+\begin{equation}
+  \OPL_\mathrm{cat}(y,\theta) = \OPL_\mathrm{fwd}(y,\theta)
+  + \OPL_\mathrm{fwd}(y, -\theta),
+\end{equation}
+where the second term uses the symmetry of flat-mirror reflection
+($\theta\to-\theta$).  After subtracting the paraxial terms (constant,
+linear, and quadratic in $y$ and $\theta$) and the position-only aberration
+$W(y,0)$ (already handled by the radial screen), the residual \emph{cross
+terms} $W_\mathrm{cross}(y,\theta)$ are fit to a Seidel polynomial:
+\begin{equation}
+  W_\mathrm{cross}(y,\theta) \approx
+  c_{22}\,y^2\theta^2 + c_{04}\,\theta^4
+  + c_{31}\,y^3\theta + c_{13}\,y\,\theta^3 + \cdots
+  \label{eq:seidel}
+\end{equation}
+The on-axis case ($\beta_\mathrm{tilt}=0$) has only even-order terms
+($c_{22}$, $c_{04}$); tilting M2 introduces odd terms ($c_{31}$, $c_{13}$).
+The ray tracing is performed on a 2D grid
+($n_y \times n_\theta = 101 \times 51$), centered on the eigenmode
+$(\delta_{S1}, \theta_{S1})$ for displaced cavities, and the polynomial
+fit uses Gaussian-weighted least squares.
+
+\subsection{Vectorized Ray Tracing}
+
+The 2D ray trace requires evaluating $\OPL(y_i, \theta_j)$ at every grid point.
+Originally implemented as a scalar Python loop (10{,}302 individual calls),
+this was the dominant computational cost at $\sim\SI{350}{ms}$ per
+$\varepsilon$ point.  The ray tracer was rewritten to accept full NumPy arrays
+and perform all Newton iterations, Snell's law, and OPL accumulation in
+vectorized form.  The vectorized version processes the entire grid in a single
+call, achieving a \textbf{110$\times$ speedup} (\SI{3}{ms} vs.\ \SI{350}{ms}).
+
+
+%% ============================================================
+\section{Modal Solvers}
+\label{sec:solvers}
+%% ============================================================
+
+The code implements several methods for computing the cavity eigenmode.
+The primary solver is the 2D Hermite--Gaussian (HG) modal method.
+
+\subsection{Fox--Li Iteration}
+
+The simplest approach: start with a random field at M1 and repeatedly apply
+the round-trip propagation operator using the Collins integral (the paraxial
+diffraction integral for ABCD systems):
+\begin{equation}
+  U_\mathrm{out}(x) = \sqrt{\frac{1}{i\lambda B}}
+  \int U_\mathrm{in}(x')\,\exp\!\Bigl[\frac{i\pi}{\lambda B}
+  \bigl(A\,x'^2 - 2 x'\,x + D\,x^2\bigr)\Bigr]\,\dd x'.
+\end{equation}
+Aperture clipping and the aberration phase $\exp(ikW(r))$ are applied at S1.
+After many iterations, the field converges to the dominant eigenmode and the
+Rayleigh quotient converges to the dominant eigenvalue.  This is essentially
+power iteration on the infinite-dimensional round-trip operator, discretized
+on a 1D grid of $N = 1024$--$4096$ points.
+
+\textbf{Limitation:}  Fox--Li is 1D (cylindrical symmetry only), cannot handle
+2D form errors, and convergence is slow when the eigenvalue gap is small.
+
+\subsection{HG 2D Modal Solver (Primary)}
+\label{sec:hg2d}
+
+The 2D HG solver expands the field in a finite set of Hermite--Gaussian modes:
+\begin{equation}
+  \Psi_k(x,y) = \psi_{n_x}(x)\,\psi_{n_y}(y),
+  \qquad k = n_x\,N_\mathrm{max} + n_y,
+\end{equation}
+where $\psi_n(x) = H_n(x\sqrt{2}/w)\,\exp(-x^2/w^2)/(c_n\sqrt{w})$
+are normalized Hermite--Gaussian functions with $w = w_{S1}$ (the eigenmode
+beam waist at S1), and $n_x, n_y \in [0, N_\mathrm{max})$.
+The total number of modes is $N_\mathrm{2d} = N_\mathrm{max}^2$.
+
+\subsubsection{S1 Surface Operator}
+
+The S1 surface applies aperture clipping and the aberration phase screen.
+Rather than projecting clipping and aberration separately (which introduces
+truncation error from $\sum_{k=0}^{N-1} |k\rangle\langle k| \neq \mathbf{I}$
+in the finite basis), the code projects the \emph{combined} operator
+$f(x,y) = \exp(ikW(r))\cdot\mathbf{1}_{r \leq a}$
+onto the HG basis in a single step:
+\begin{equation}
+  [\mathbf{S}_1]_{k_1 k_2}
+  = \iint \Psi_{k_1}(x,y)\;f(x,y)\;\Psi_{k_2}(x,y)\;\dd x\,\dd y.
+  \label{eq:S1-op}
+\end{equation}
+This integral is evaluated by trapezoidal quadrature on an
+$n_q \times n_q$ grid (with $n_q = \max(200, 8\,N_\mathrm{max})$).
+Defining the weighted basis matrix
+$\BW_{k,p} = \Psi_k(\mathbf{x}_p)\,\sqrt{w_p}$
+(where $p$ indexes the flattened 2D grid and $w_p$ is the quadrature weight),
+the operator is
+\begin{equation}
+  \mathbf{S}_1 = (\BW \cdot \mathbf{f}) \;\BW^\mathsf{T},
+  \label{eq:BW-product}
+\end{equation}
+where $\mathbf{f}$ is the function~$f$ evaluated on the grid.
+This matrix multiply---$(N_\mathrm{2d} \times n_q^2) \times (n_q^2 \times N_\mathrm{2d})$---is
+the dominant computational cost (see \cref{sec:performance}).
+
+\subsubsection{Fractional Fourier Transform (FrFT)}
+
+Free-space propagation through Gouy angle~$\gouy$ is diagonal in the HG basis:
+\begin{equation}
+  [\FrFT_\gouy]_{k_1 k_2} =
+  \exp\!\bigl[-i(n_x + n_y + 1)\,\gouy\bigr]\;\delta_{k_1 k_2}.
+\end{equation}
+This makes the FrFT application an $O(N_\mathrm{2d})$ element-wise
+multiplication rather than a matrix multiply.
+
+\subsubsection{Round-Trip Matrix and Eigenvalue}
+
+\paragraph{Simple mode.}
+The full modal round-trip matrix is
+\begin{equation}
+  \MRT = \FrFT_{\gouy_4}\;\mathbf{S}_1\;\hat{\mathbf{C}}\;\mathbf{S}_1\;\FrFT_{\gouy_1},
+\end{equation}
+where $\hat{\mathbf{C}}$ is the catseye operator (diagonal FrFT or
+multi-screen operator, see \cref{sec:screens}), and
+$\gouy_1 = \gouy_\mathrm{M1\to S1}$,
+$\gouy_4 = \gouy_\mathrm{S1\to M1}$.
+The S1 operator appears twice because the beam hits S1 on both the outgoing
+and return legs.
+
+\paragraph{Telescope mode.}
+The Gouy phase is decomposed into four half-trips:
+\begin{equation}
+  \gouy_\mathrm{RT} = \underbrace{(\gouy_\mathrm{S1\to M1}
+    + \gouy_\mathrm{M1\to S1})}_{\gouy_\mathrm{catseye}}
+    + \gouy_\mathrm{S1\to M2} + \gouy_\mathrm{M2\to S1},
+\end{equation}
+where the catseye Gouy is computed from the catseye half-trip ABCD
+$\mathbf{M}_\mathrm{cat,half} = \mathbf{F}(d_1)\,\mathbf{M}_\mathrm{asph}$,
+and the telescope Gouy from the forward half
+$\mathbf{M}_\mathrm{fwd,half} = \mathbf{F}(d_\mu)\,\mathbf{M}_\mu\,
+\mathbf{F}(d_\mathrm{relay})\,\mathbf{M}_\mathrm{relay}\,
+\mathbf{F}(d_\mathrm{tele})$.
+Each Gouy phase is $-\arg(A + B/q)$ evaluated at the input beam parameter
+of the corresponding half-trip.
+
+The fundamental eigenvalue $\eig_0$ is extracted via
+full eigendecomposition (LAPACK \texttt{ZGEEV}) of the
+$N_\mathrm{2d}\times N_\mathrm{2d}$ complex matrix.
+
+\subsubsection{Why HG Rather Than LG?}
+
+A Laguerre--Gaussian (LG) basis would exploit rotational symmetry, reducing
+the problem to independent blocks labeled by azimuthal order~$l$.
+However, the LG basis cannot efficiently handle:
+\begin{itemize}
+  \item 2D form errors (mirror surface roughness that breaks rotational symmetry),
+  \item Transverse beam displacement (from microlens offset or tilt),
+  \item Rectangular or non-circular apertures.
+\end{itemize}
+The HG basis handles all of these naturally, at the cost of a larger matrix
+($N_\mathrm{max}^2$ vs.\ $\sim N_\mathrm{max}/2$ modes per $l$~block).
+
+\subsection{LG Radial Solver}
+
+For rotationally symmetric problems (no form errors, no displacement), a
+Laguerre--Gaussian solver is also available.  It builds the round-trip
+operator in the LG basis $\{R_{p,l}(r)\,e^{il\phi}\}$ using a Huygens--Fresnel
+kernel:
+\begin{equation}
+  K_l(r_B, r_A) = \frac{-ik}{d_z}\,J_l\!\Bigl(\frac{k\,r_A\,r_B}{d_z}\Bigr)
+  \,\exp\!\biggl[ik\,d_z + \frac{ik(r_A^2 + r_B^2)}{2\,d_z}\biggr],
+\end{equation}
+where $J_l$ is a Bessel function of the first kind.  Each azimuthal
+order~$l$ yields an independent $n_p \times n_p$ eigenvalue problem.
+This is fast ($n_p \approx 20$) but cannot handle non-symmetric perturbations.
+
+
+%% ============================================================
+\section{Multi-Screen Catseye Operator}
+\label{sec:screens}
+%% ============================================================
+
+\subsection{The Problem: Non-Unitary Mixed Operators}
+
+The angle-dependent Seidel terms $c_{22}\,y^2\theta^2$ and $c_{04}\,\theta^4$
+mix position and momentum.  Naively applying $\exp(ik\,c\,y^m\theta^n)$ as a
+single operator fails because:
+\begin{enumerate}
+  \item $[\hat{y}, \hat{\theta}] \neq 0$ in wave optics, so
+    $\exp(ik\,c\,y^m\theta^n)$ is \emph{not unitary} when applied at a
+    single plane.
+  \item Computing $\theta$ via FFT derivatives amplifies Nyquist noise by
+    $\sim(2\pi f_\mathrm{max})^n \sim 10^{10}$, causing immediate divergence.
+  \item Any linearization ($\mathbf{1} + ik\,a\,r^4$) is not passive and
+    gives $|\eig| > 1$ after iteration.
+\end{enumerate}
+
+\subsection{Solution: Quartic Phase Screens at Fractional Gouy Planes}
+
+The key insight is that at a plane with Gouy angle~$\gouy_k$ relative to S1,
+a ray at position~$y_k$ and angle~$\theta$ at S1 has
+$y_k = A_k\,y + B_k\,\theta$ (from the ABCD transfer matrix).
+A \emph{quartic position-only} phase screen $\exp(ik\,a_k\,y_k^4)$ applied
+at this plane contributes
+\begin{equation}
+  a_k\,(A_k\,y + B_k\,\theta)^4
+  = a_k\sum_{j=0}^{4} \binom{4}{j}\,A_k^{4-j}\,B_k^j\;y^{4-j}\theta^j
+\end{equation}
+to the round-trip wavefront.  By choosing $n_s$ screens at different Gouy
+angles, we solve the linear system
+\begin{equation}
+  \sum_{k=1}^{n_s} a_k\,\binom{4}{j}\,A_k^{4-j}\,B_k^j = c_{4-j,\,j}
+  \qquad (j = 1,\ldots,n_s)
+  \label{eq:screen-system}
+\end{equation}
+for the screen strengths~$a_k$.  (The $j=0$ term $c_{40}$ is a pure position
+aberration handled separately by the S1 screen.)
+
+\textbf{On-axis} (even terms only): 2~screens at Gouy angles
+$\gouy_\mathrm{cat}/4$ and $\gouy_\mathrm{cat}/2$, solving a
+$2\times 2$ system for $(a_1, a_2)$.
+
+\textbf{Off-axis} (with tilt, odd terms present): 4~screens at
+$\gouy_\mathrm{cat}\,k/5$ for $k = 1,\ldots,4$, solving a $4\times 4$
+system.
+
+\subsection{Exact Unitary Screens}
+
+Each screen is a quartic function of position, $a_k\,r^4$, in the HG basis.
+To ensure exact unitarity (critical for iterative stability), we
+eigendecompose the $r^4$ operator:
+\begin{equation}
+  \mathbf{R}^4 = \mathbf{U}\,\mathrm{diag}(\mathbf{d})\,\mathbf{U}^\mathsf{T},
+\end{equation}
+where $\mathbf{R}^4$ is real symmetric.  The exact unitary screen is then
+\begin{equation}
+  \exp(ik\,a_k\,\mathbf{R}^4) =
+  \mathbf{U}\,\mathrm{diag}\bigl(\exp(ik\,a_k\,\mathbf{d})\bigr)\,
+  \mathbf{U}^\mathsf{T}.
+\end{equation}
+The full catseye operator chains FrFT propagation with interleaved screens:
+\begin{equation}
+  \hat{\mathbf{C}} =
+  \FrFT_{\gouy_4'}\;\mathbf{S}_{n_s}\;\FrFT_{\gouy_3'}\;\cdots\;
+  \mathbf{S}_1\;\FrFT_{\gouy_1'},
+\end{equation}
+where each $\FrFT$ propagates the appropriate fractional Gouy increment.
+
+
+%% ============================================================
+\section{Exact Catseye Operator (Ray-Traced Thick-Lens Remapping)}
+\label{sec:exact-catseye}
+%% ============================================================
+
+The FrFT catseye model (\cref{sec:screens}) captures angle-dependent Seidel
+aberrations through multi-screen phase screens, but it relies on two
+approximations:
+\begin{enumerate}
+  \item The beam exits the catseye at the \emph{paraxial} retroreflected
+    position ($r_\mathrm{out} = -r_\mathrm{in}$), with no thick-lens
+    lateral displacement.
+  \item The half-trip aberration $W(r)$ (\cref{eq:W-radial}), applied as
+    a position-space phase screen at~S1, captures all non-paraxial OPL
+    effects---including those from the catseye defocus.
+\end{enumerate}
+The \emph{exact catseye operator} removes both approximations by ray-tracing
+the full catseye round trip through the thick aspheric lens and constructing
+the modal operator directly from the traced ray trajectories.
+
+\subsection{Catseye Round-Trip Ray Trace}
+
+For each input ray height~$r$ at the S1 reference plane (normal incidence),
+the code traces the full sequence:
+\begin{equation}
+  \text{S1} \xrightarrow{\text{glass}} \text{S2}
+  \xrightarrow{\text{air}} \text{Mirror}
+  \xrightarrow{\text{air}} \text{S2}
+  \xrightarrow{\text{glass}} \text{S1}'.
+\end{equation}
+At each interface, surface intersection is found by Newton iteration and
+refraction is computed via vector Snell's law.  The mirror reflection is
+handled in the unfolded picture (the ray continues forward through
+$2\,d_\mathrm{short}$ of air instead of reflecting).  The backward path
+through S2 and the glass to~S1 is traced explicitly, including the curved
+S2 surface ($R_2 = \SI{-18}{mm}$ for the AFL12-18).
+
+The ray trace returns two quantities for each input height:
+\begin{itemize}
+  \item The total round-trip optical path length $\OPL(r)$.
+  \item The signed output height $r_\mathrm{out}(r)$ at the S1 plane,
+    which encodes the thick-lens coordinate remapping.  For a perfect
+    retroreflector, $r_\mathrm{out} \approx -r_\mathrm{in}$; the
+    deviation from this is the \emph{remapping correction}
+    $\delta r = r_\mathrm{out} + r_\mathrm{in}$.
+\end{itemize}
+The Jacobian $J(r) = |{\dd r_\mathrm{out}}/{\dd r_\mathrm{in}}|$ is
+computed by central finite differences.  For the AFL12-18, the remapping
+correction is small ($\delta r/w \sim 10^{-4}$ at the beam waist) but
+the OPL differences from the FrFT model are significant.
+
+\subsection{Why Coordinate Remapping Is Independent of Seidel Aberrations}
+\label{sec:remap-vs-seidel}
+
+The multi-screen FrFT model captures aberrations as \emph{phase corrections}
+to the wavefront: the OPL depends on position and angle through the Seidel
+terms $c_{40}\,\theta^4$, $c_{22}\,y^2\theta^2$, etc., which are applied as
+unitary phase screens at fractional Gouy planes.  But all these screens assume
+that the ray exits the catseye at the paraxial position
+$r_\mathrm{out} = -r_\mathrm{in}$.
+
+For a thick aspheric lens, this is not exact.  A ray entering at height~$r$
+hits~S1, refracts into glass, traverses $c_t = \SI{7.5}{mm}$ at an
+angle~$\theta_\mathrm{glass}$, exits~S2, reflects off the mirror, and
+returns.  The backward ray hits~S1 at a different height~$r' \neq -r$
+because the glass has finite thickness (the ray accumulates lateral
+displacement $\sim\tan\theta_\mathrm{glass}\cdot c_t$) and the aspheric
+surface bends rays differently at different heights.  The Seidel coefficients
+capture the \emph{phase} accumulated along these paths, but not the geometric
+fact that the output position is displaced.  This displacement is a separate
+degree of freedom---it cannot be represented by any phase screen at~S1.
+
+\subsection{Paraxial Quadratic Subtraction}
+\label{sec:paraxial-quadratic}
+
+The ray-traced round-trip OPL has a quadratic component proportional
+to~$\varepsilon$ (catseye defocus):
+\begin{equation}
+  \OPL(r) - \OPL(0) = c_2(\varepsilon)\,r^2
+    + c_4(\varepsilon)\,r^4 + \cdots
+\end{equation}
+The paraxial defocus quadratic $c_2\,r^2$ represents a change in the
+paraxial propagation through the catseye arm.  In the HG modal basis, this
+corresponds to a \emph{Gouy rotation}---a diagonal operator that
+multiplies mode $(n_x, n_y)$ by $\exp(-i(n_x+n_y+1)\,\Delta\gouy)$.
+Applying it as a position-space phase screen
+$\exp(ik\,c_2\,r^2)$ is physically wrong: it mixes HG modes according
+to $\langle\psi_n|\exp(ikc_2r^2)|\psi_m\rangle$, which couples modes
+of the same parity rather than preserving each mode independently.
+At $\varepsilon = \SI{3}{\micro m}$, the mode overlap
+$|\langle\psi_0|\exp(ikc_2r^2)|\psi_0\rangle|$ drops to $\sim 0.5$,
+causing catastrophic finesse loss.
+
+The fix is to subtract the \emph{exact paraxial quadratic} from the
+ray-traced OPL, keeping all higher-order terms.  The paraxial quadratic
+for the catseye round trip is computed from the catseye half-trip ABCD
+matrix $\mathbf{M}_\mathrm{cat,half} = \mathbf{F}(d_\mathrm{short})
+\,\mathbf{M}_\mathrm{lens}$:
+\begin{equation}
+  c_2 = A_\mathrm{half}\,C_\mathrm{half},
+  \label{eq:c2-abcd}
+\end{equation}
+where $A_\mathrm{half}$ and $C_\mathrm{half}$ are the $(0,0)$ and
+$(1,0)$ elements of $\mathbf{M}_\mathrm{cat,half}$.  This is twice
+the single-pass coefficient $\half A\,C$ (see \cref{eq:W-radial})
+because the ray traverses the half-trip twice (forward to the mirror
+and back).  The aberration phase applied in the operator is then
+\begin{equation}
+  \Delta\OPL_\mathrm{aberr}(r) =
+    \bigl[\OPL(r) - \OPL(0)\bigr] - c_2\,r^2.
+  \label{eq:opl-aberr}
+\end{equation}
+This preserves the $\varepsilon$-dependent higher-order terms
+($c_4\,r^4$, $c_6\,r^6$, \ldots) that represent position-dependent
+defocus: the effective focal shift of the asphere varies with radius
+due to spherical aberration changing with~$\varepsilon$.  At
+$\varepsilon = \SI{50}{\micro m}$, the quartic contribution
+$k\,c_4\,w_{S1}^4 \approx 0.004$~rad is small at the beam waist but
+grows to $\sim$58~rad at the aperture edge, affecting higher-order modes.
+
+The ABCD formula~\eqref{eq:c2-abcd} is exact in the paraxial limit,
+requires no ray tracing or polynomial fitting, and correctly gives
+$c_2 \to 0$ as $\varepsilon \to 0$.  The paraxial defocus is already
+captured by:
+\begin{itemize}
+  \item the coordinate remapping $r \to r_\mathrm{out}(r)$, which embeds
+    the retroreflection sign flip ($r_\mathrm{out} \approx -r$) and thus
+    the dominant Gouy phase~$\pi$; and
+  \item the mode basis definition ($q_{S1}$ is computed from the full
+    round-trip ABCD at the actual~$\varepsilon$).
+\end{itemize}
+
+\paragraph{Comparison with confocal reference subtraction.}
+An earlier approach traced the catseye at $\varepsilon = 0$ (confocal)
+and used that OPL as the aberration reference.  While correct at
+$\varepsilon = 0$ (where $c_2 = 0$ and the OPL is pure aberration),
+this discards \emph{all} $\varepsilon$-dependent structure---not just
+the paraxial quadratic $c_2\,r^2$, but also the physically meaningful
+higher-order terms $c_4\,r^4 + \cdots$.  The ABCD approach subtracts
+only the paraxial quadratic, preserving the position-dependent defocus
+that the confocal method discards.
+
+\subsection{Operator Construction}
+
+The exact catseye operator replaces the FrFT model's
+$\mathbf{S}_1\,\hat{\mathbf{C}}\,\mathbf{S}_1$ (two S1 passes separated
+by a catseye FrFT) with a single matrix.  Using 2D quadrature at the S1
+plane (the same grid as \cref{eq:S1-op}), the operator elements are
+\begin{equation}
+  [\mathbf{C}_\mathrm{exact}]_{nm}
+  = \sum_j w_j\;\Psi_n(x'_j, y'_j)\;\mathcal{M}_j\;\Psi_m(x_j, y_j),
+  \label{eq:C-exact}
+\end{equation}
+where $(x_j, y_j)$ are input quadrature points, $(x'_j, y'_j)$ are the
+ray-traced output positions (in beam-centered coordinates), and the
+multiplicative factor is
+\begin{equation}
+  \mathcal{M}_j = \mathbf{1}_{r_j \leq a}\;\mathbf{1}_{r'_j \leq a}
+  \;\sqrt{J_j}\;\exp(ik\,\Delta\OPL_\mathrm{aberr}).
+\end{equation}
+Here $r_j$ and $r'_j$ are the lens-centered radii at input and output
+(both clipped at aperture~$a$), $J_j$ is the 2D Jacobian, and
+$\Delta\OPL_\mathrm{aberr}$ is the aberration phase after paraxial
+quadratic subtraction (\cref{eq:opl-aberr}).
+
+In practice, the 2D ray trace is reduced to 1D by exploiting rotational
+symmetry: tables of $r_\mathrm{out}(r)$, $\OPL(r)$, and $J(r)$ are
+precomputed on a radial grid and interpolated to the 2D quadrature points
+via $r = \sqrt{x^2+y^2}$.
+
+The full round trip with the exact catseye is
+\begin{equation}
+  \MRT = \FrFT_{\gouy_4}\;\mathbf{C}_\mathrm{exact}\;\FrFT_{\gouy_1},
+  \label{eq:rt-exact}
+\end{equation}
+where $\FrFT_{\gouy_1}$ and $\FrFT_{\gouy_4}$ propagate the long arm
+(M1$\to$S1 and S1$\to$M1).  The catseye Gouy phase~$\gouy_\mathrm{cat}$
+does \emph{not} appear separately---it is embedded in
+$\mathbf{C}_\mathrm{exact}$ via the coordinate remapping
+$r_\mathrm{out} \approx -r_\mathrm{in}$, which gives mode~$(n_x,n_y)$
+a sign factor $(-1)^{n_x+n_y}$, exactly reproducing the
+$\exp(-i\pi(n_x+n_y+1))$ of a $\pi$-radian Gouy phase.
+
+\subsection{Seidel Aberration Coverage}
+\label{sec:seidel-coverage}
+
+The exact catseye operator traces rays at normal incidence ($\theta = 0$)
+through the thick aspheric lens.  This determines which aberrations are
+captured and which are not.
+
+\paragraph{Position-dependent terms (captured exactly).}
+The $\theta = 0$ ray trace captures all aberrations that depend only on
+the transverse position~$r$ at the S1 reference plane:
+\begin{itemize}
+  \item \textbf{Spherical aberration} ($W_{040}\,r^4$ and all higher even
+    orders $W_{060}\,r^6$, $W_{080}\,r^8$, \ldots):  These are the
+    dominant non-paraxial terms for an aspheric singlet.  The ray trace
+    includes the exact sag profile, finite glass thickness, and both
+    refractive surfaces, capturing the spherical aberration to all orders.
+  \item \textbf{Position-dependent defocus}
+    ($c_4(\varepsilon)\,r^4 + \cdots$):  When $\varepsilon \neq 0$,
+    the effective focal shift varies with radius because the spherical
+    aberration changes with defocus.  These $\varepsilon$-dependent
+    higher-order terms are preserved by the ABCD paraxial quadratic
+    subtraction (\cref{sec:paraxial-quadratic}).
+  \item \textbf{Coordinate remapping} ($r_\mathrm{out} \neq -r_\mathrm{in}$):
+    The thick lens displaces the return ray laterally, creating mode
+    coupling in the HG basis.  This is a geometric effect (not a phase
+    aberration) that cannot be represented by any phase screen.
+\end{itemize}
+
+\paragraph{Angle-dependent terms (not captured).}
+System-level aberrations that depend on the input angle~$\theta$ at~S1
+require tracing rays at multiple angles, which the exact catseye does
+not do.  The missing terms (in standard Seidel notation) are:
+\begin{itemize}
+  \item \textbf{Coma} ($W_{131}\,r^3\theta$):  OPL depends on the
+    product of position cubed and angle.
+  \item \textbf{Astigmatism} ($W_{222}\,r^2\theta^2$):  OPL depends
+    on the product of position squared and angle squared.
+  \item \textbf{Field curvature} ($W_{220}\,r^2\theta^2$):  Sagittal
+    and tangential focal surfaces differ; like astigmatism, this
+    depends on both position and angle.
+  \item \textbf{Distortion} ($W_{311}\,r\,\theta^3$):  OPL depends
+    on position times angle cubed.
+\end{itemize}
+These correspond to the cross terms $c_{31}\,y^3\theta$,
+$c_{22}\,y^2\theta^2$, $c_{04}\,\theta^4$ in the catseye round-trip
+Seidel polynomial (\cref{eq:seidel}), which the FrFT multi-screen
+model handles through quartic phase screens at fractional Gouy planes
+(\cref{sec:screens}).
+
+\paragraph{Why the missing terms are small.}
+For the telescope configuration, the eigenmode angle at~S1 is
+$\theta_{S1} \sim \lambda/(\pi\,w_{S1}) \approx \SI{0.11}{mrad}$
+(with $w_{S1} \approx \SI{2.2}{mm}$).  At this angle, the dominant
+angle-dependent term is astigmatism/field curvature
+$W_{222}\,w_{S1}^2\,\theta_{S1}^2 \lesssim 10^{-4}$~rad, which is
+negligible compared to the spherical aberration
+$W_{040}\,w_{S1}^4 \sim 0.3$~rad.
+
+\paragraph{Coordinate remapping and angle-dependent aberrations.}
+The coordinate remapping creates mode coupling that superficially
+resembles angular scattering---an input HG mode~$\psi_m(r)$ is
+projected onto the displaced output basis $\psi_n(r_\mathrm{out}(r))$,
+generating off-diagonal matrix elements.  However, this coupling arises
+from the geometric displacement of the return ray (a position-space
+effect), not from angle-dependent OPL variations.  The two mechanisms
+are physically distinct: remapping shuffles mode amplitudes via the
+output coordinate, while angle-dependent aberrations modify the phase
+accumulated along the ray path as a function of~$\theta$.
+
+\subsection{FrFT Model Limitation: Defocus Residual in Half-Trip Aberration}
+\label{sec:frft-limitation}
+
+The standard FrFT model's S1 operator uses the half-trip aberration
+\begin{equation}
+  W_\mathrm{half}(r) = \OPL_\mathrm{half}(r) - \OPL_\mathrm{half}(0)
+    - \half A_f C_f\,r^2,
+\end{equation}
+where the subtracted quadratic $\half A_f C_f\,r^2$ is the paraxial
+prediction.  At $\varepsilon = 0$ (confocal), $A_f \approx 0$ and
+the quadratic contribution is negligible, so $W_\mathrm{half}$ contains
+only true aberration.  But at $\varepsilon \neq 0$, the actual OPL's
+quadratic content differs from the \emph{paraxial} prediction
+$\half A_f C_f\,r^2$ because the ray angles at S2 and the air gap produce
+higher-order corrections to the defocus that are not captured by the
+paraxial formula.  The residual is a quasi-quadratic function of~$r$ that
+grows with $|\varepsilon|$ and with $r$:
+
+\begin{table}[H]
+\centering
+\caption{Comparison of aberration phase (in radians) at the S1 plane for
+  simple catseye mode with $\varepsilon = \SI{4}{\micro m}$.  The half-trip
+  aberration $2\,W_\mathrm{half}$ (used by the FrFT model, applied twice)
+  diverges from the round-trip aberration $\Delta\OPL_\mathrm{aberr}$ (used
+  by the exact catseye, with ABCD paraxial quadratic subtracted) at
+  large~$r$, due to the unremoved defocus residual.}
+\label{tab:aberr-compare}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+$r$ (mm) & $2\,k\,W_\mathrm{half}(\varepsilon)$ & $2\,k\,W_\mathrm{half}(0)$ & $k\,\Delta\OPL_\mathrm{aberr}$ \\
+\midrule
+2.0 & $+0.010$ & $-0.053$ & $-0.055$ \\
+3.0 & $+0.230$ & $-0.105$ & $-0.114$ \\
+5.0 & $+2.362$ & $-0.494$ & $-0.567$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+The FrFT model applies this inflated $W_\mathrm{half}$ as a position-space
+phase at~S1 on both the forward and backward passes, introducing spurious
+mode coupling that reduces the dominant eigenvalue.  In simple catseye mode
+(where $d_\mathrm{short} \approx \mathrm{BFD} \approx \SI{5.7}{mm}$ and the
+defocus effect is relatively large), this causes the FrFT model to
+\emph{underestimate} finesse by $10$--$25\times$ across most of the stability
+region.
+
+In telescope mode, the discrepancy is much smaller ($5$--$15\%$) because the
+beam waist~$w_{S1} \approx \SI{2.2}{mm}$ samples a region where the defocus
+residual is only $\sim\!0.01$~rad, and the Seidel cross-term screens capture
+the dominant angle-dependent corrections.  The exact catseye should be
+preferred for quantitative finesse predictions in simple catseye mode.
+
+\subsection{Alternative: Quadratic Seidel Screens}
+\label{sec:quadratic-screens}
+
+The ABCD paraxial quadratic subtraction (\cref{sec:paraxial-quadratic})
+solves the defocus problem cleanly using the analytic formula~$c_2 =
+A_\mathrm{half}\,C_\mathrm{half}$.  An alternative approach would extend the
+multi-screen Seidel decomposition (\cref{sec:screens}) to include
+\emph{quadratic} terms.
+
+The defocus residual that the paraxial subtraction fails to capture is an
+OPL contribution $\sim c_2\,r^2$ at the S1 plane (position-only).  In the
+Seidel polynomial language, this is a $c_{20}\,y^2$ term---part of the
+second-order family $\{c_{20}\,y^2,\; c_{11}\,y\theta,\; c_{02}\,\theta^2\}$.
+A \emph{quadratic} position-only screen $a_k\,y_k^2$ applied at a
+fractional Gouy plane where $y_k = A_k\,y + B_k\,\theta$ expands as
+\begin{equation}
+  a_k\,(A_k\,y + B_k\,\theta)^2
+  = a_k\,A_k^2\,y^2 + 2\,a_k\,A_k\,B_k\,y\,\theta
+  + a_k\,B_k^2\,\theta^2.
+\end{equation}
+With two screens at different Gouy angles, three independent second-order
+coefficients $(c_{20},\,c_{11},\,c_{02})$ can be matched by solving the
+$2\times 2$ system (the $y^2$ term is already handled by the S1 phase
+screen, leaving $c_{11}$ and $c_{02}$ as the two unknowns).
+
+Crucially, the $\theta^2$ component of this decomposition is a
+pure-momentum quadratic---in the HG basis it acts as
+$\exp(-i\,\alpha\,\hat{\theta}^2) = \exp(-i\,\beta\,(n+\half))$,
+which is exactly a Gouy rotation (diagonal in mode space).
+The mixed $y\theta$ component produces a magnification/shear.
+The Gouy-plane decomposition would thus \emph{automatically} sort the
+defocus OPL into its correct physical components: position-space lens
+($y^2$), Gouy rotation ($\theta^2$), and magnification ($y\theta$),
+without any need for explicit paraxial quadratic subtraction.
+
+The current code does not implement quadratic screens because the FrFT
+already handles the paraxial quadratic exactly (it is just a diagonal
+phase), and adding quadratic screens would duplicate this paraxial
+contribution while correcting only the small non-paraxial residual.
+Moreover, this approach would still not capture the coordinate remapping
+$r_\mathrm{out} \neq -r_\mathrm{in}$, which the exact catseye operator
+includes naturally.  Nevertheless, quadratic Seidel screens represent a
+viable middle ground between the current FrFT model and the full exact
+catseye: they would fix the dominant source of error (the defocus
+residual) within the existing multi-screen framework, at the cost of
+two additional screens per round trip.
+
+\subsection{TIR Handling and Effective Aperture Clamping}
+\label{sec:tir-handling}
+
+For the AFL12-18 aspheric lens, total internal reflection (TIR) occurs at
+the backward S1 surface when the ray height exceeds a critical radius
+$r_\mathrm{TIR} \approx \SI{7.16}{mm}$ (approximately $3.2\,w_\mathrm{S1}$
+for a \SI{10}{m} cavity).  Beyond this radius the glass incidence angle at
+S1 exceeds the critical angle $\theta_c = \arcsin(1/n_g)$ and no
+transmitted ray exists.  This introduces three numerical hazards that must
+be addressed for the exact catseye operator to remain well-conditioned at
+apertures exceeding~$r_\mathrm{TIR}$.
+
+\paragraph{1.\ Interpolation table truncation.}
+The 1D ray-trace tables $r_\mathrm{out}(r)$, $\OPL(r)$, $J(r)$ are
+computed on a radial grid extending slightly beyond the physical aperture.
+At $r > r_\mathrm{TIR}$, the ray tracer returns $J = 0$ and nominal
+(meaningless) values for $r_\mathrm{out}$ and~$\OPL$.  A cubic spline fit
+to the full table suffers from Gibbs-like oscillation: the steep gradient
+in~$J$ just before TIR and the abrupt step to zero create ringing in the
+spline coefficients that contaminates the interpolated values \emph{within}
+the valid region.
+
+The fix is to truncate the table at $r_\mathrm{TIR}$ before constructing
+the spline, so the fit only sees physically valid data.  For radii beyond
+the truncated range, safe fill values are returned: $J = 0$ (which
+triggers the bad-ray guard), $\OPL = \OPL(0)$, and $r_\mathrm{out} = 0$.
+
+\paragraph{2.\ Jacobian interpolation method.}
+Even with truncation, the Jacobian~$J(r)$ has a steep gradient near TIR
+(rising above~1 then dropping sharply).  Cubic spline interpolation of
+this gradient produces oscillatory artifacts whose amplitude depends on the
+table spacing---at coarse resolution the interpolated~$J$ can exceed the
+true value by orders of magnitude.  The $r_\mathrm{out}(r)$ and $\OPL(r)$
+profiles are smooth and well-behaved under cubic interpolation.
+
+Since~$J$ varies slowly over most of the aperture (within a few percent
+of~1) and the near-TIR region is clipped by the effective aperture (see
+below), linear interpolation of~$J$ is both stable and sufficiently
+accurate.  The code uses cubic interpolation for $r_\mathrm{out}$ and
+$\OPL$ but linear for~$J$.
+
+\paragraph{3.\ Effective aperture from aberration phase.}
+Near (but below) TIR, the aberration phase $k\,\Delta\OPL_\mathrm{aberr}$
+grows extremely steeply---reaching ${\sim}\SI{1600}{rad}$ at
+$r = \SI{7}{mm}$ while only ${\sim}\SI{3}{rad}$ at $r = \SI{5}{mm}$.
+Phase oscillations this rapid cannot be resolved by the HG quadrature
+grid; the resulting aliasing breaks operator passivity
+($\sigma_\mathrm{max} > 1$).
+
+Before constructing the 2D grid, the code screens the 1D aberration
+profile
+\begin{equation}
+  \phi_\mathrm{aberr}(r)
+    = k\bigl[\OPL(r) - \OPL(0) - c_2\,r^2\bigr]
+\end{equation}
+and finds the radius $r_\mathrm{aberr}$ where $|\phi_\mathrm{aberr}|$
+first exceeds a Nyquist-like threshold $2\pi N_\mathrm{max}$.  The
+effective aperture is then
+\begin{equation}
+  a_\mathrm{eff}
+    = \min\!\bigl(a,\; r_\mathrm{TIR},\; r_\mathrm{aberr}\bigr),
+  \label{eq:aeff}
+\end{equation}
+where $a$ is the physical aperture radius.  Because
+$r_\mathrm{TIR}/w_\mathrm{S1} \approx 3.2$ and the Gaussian intensity at
+this radius is $\exp(-2 \times 3.2^2) \approx 3 \times 10^{-9}$, the
+aperture clamp has negligible effect on the fundamental cavity mode.
+The finesse converges to a stable value ($F \approx 5100$ for the
+AFL12-18 at $\varepsilon = \SI{5}{\micro m}$, $L = \SI{10}{m}$) for all
+physical apertures exceeding $2\,r_\mathrm{aberr} \approx \SI{13}{mm}$.
+
+
+%% ============================================================
+\section{Catseye Operator Hierarchy}
+\label{sec:alt-operators}
+%% ============================================================
+
+The catseye round-trip operator is the central object in the solver: it
+maps the transverse mode field through one complete cavity round trip,
+and its dominant eigenvalue determines the finesse.  This section presents
+the available catseye operators in order of increasing physical
+completeness, with each approach motivated by the limitations of the
+previous one.  \Cref{tab:operator-compare} summarises the full hierarchy.
+
+\begin{table}[H]
+\centering
+\caption{Catseye operator hierarchy, ordered by increasing physical
+  completeness.  Finesse deviation is relative to the Exact scalar
+  operator at $L = \SI{10}{m}$, $N_\mathrm{max} = 14$, simple catseye
+  mode.  All operators satisfy $\sigma_\mathrm{max} \leq 1$.}
+\label{tab:operator-compare}
+\begin{tabular}{@{}rllll@{}}
+\toprule
+& Operator & Physics captured & $\Delta F$ vs.\ Exact & Cost \\
+\midrule
+1 & FrFT + screens & position phase $+$ angle Seidel (quartic screens)
+  & $10$--$25\times$ & $\sim\!\SI{50}{ms}$ \\
+2 & Exact & position phase $+$ coordinate remapping $+$ Jacobian
+  & reference & $\sim\!\SI{100}{ms}$ \\
+3 & Parity & Taylor expansion of remapping around $x' = -x$
+  & $0.05$--$0.6\%$ & $\sim\!\SI{100}{ms}$ \\
+4 & Van Vleck & exact framework $+$ eikonal M2 composition
+  & $0.4$--$3\%$ & $\sim\!\SI{200}{ms}$ \\
+5 & Weyl & exact $+$ angle Seidel (ladder-operator $\hat{W}_\mathrm{cross}$)
+  & $+2\%$ correction & $\sim\!\SI{200}{ms}$ \\
+6 & Vector Weyl & Weyl $+$ polarisation-dependent coating (Jones matrices)
+  & coating-limited & $\sim\!\SI{300}{ms}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+Note on the finesse deviation column: operators~1--4 either approximate or
+reproduce the Exact operator, so their deviations represent errors.  The
+Weyl operator (5) \emph{deviates from} Exact because it includes
+angle-dependent Seidel corrections that Exact misses---this deviation is
+an \emph{improvement}, not an error.  Vector Weyl (6) adds further
+coating physics absent from all scalar operators.
+
+\medskip
+\noindent
+The progression from one operator to the next follows a chain of
+limitations:
+\begin{enumerate}
+  \item \textbf{FrFT screens} (\cref{sec:screens}): First attempt at
+    angle-dependent aberrations via quartic phase screens at fractional
+    Gouy planes.  Fails because the half-trip aberration contains a
+    defocus residual at $\varepsilon \neq 0$, giving
+    $10$--$25\times$ finesse error.
+  \item \textbf{Exact} (\cref{sec:exact-catseye}): Fixes the defocus
+    problem by ray-tracing the full catseye round trip.  Captures all
+    position-dependent aberrations to all orders in~$r$.  But assumes
+    normal incidence ($\theta = 0$), so misses angle-dependent Seidel
+    cross-terms.
+  \item \textbf{Parity}: Fast approximation to Exact
+    ($0.05$--$0.6\%$ agreement), but adds no new physics---just a
+    cheaper path to the same answer.
+  \item \textbf{Van Vleck}: Attempts to capture angle dependence via
+    the semiclassical eikonal integral.  Promising in principle, but the
+    VV kernel's quadratic chirp is entangled with the HG mode shift,
+    making mode-resolved corrections ill-conditioned ($0.4$--$3\%$ error).
+  \item \textbf{Weyl}: Solves the angle-dependence problem by working
+    in mode space---polynomial cross-terms are promoted to ladder
+    operators via Weyl quantization.  The best scalar operator
+    ($\sim\!2\%$ improvement beyond Exact).  But treats the lens
+    surfaces as ideal.
+  \item \textbf{Vector Weyl}: Extends Weyl with polarisation-dependent
+    AR coating transmission via transfer-matrix Jones matrices.
+    Accounts for IBS/ALD deposition geometry.  The most physically
+    complete operator.
+\end{enumerate}
+Operators~1--2 are derived in detail in
+\cref{sec:screens,sec:exact-catseye}.  The remaining four are
+presented below.
+
+\subsection{Parity Expansion Operator}
+\label{sec:parity-operator}
+
+The parity operator Taylor-expands the HG modes at the remapped output
+coordinate $r' = r_\mathrm{out}(r)$ around the parity point $r' = -r$:
+\begin{equation}
+  \psi_n(r') = \psi_n(-r + \delta r)
+  \approx (-1)^n\bigl[\psi_n(r) + \delta r\;\psi_n'(r) + \cdots\bigr],
+\end{equation}
+where $\delta r(r) = r_\mathrm{out}(r) - (-r)$ is the remapping residual.
+The leading term uses the standard HG basis with a parity sign factor
+$(-1)^n$, and the first correction is proportional to the derivative basis
+$\psi_n'(r)$, which is tridiagonal in the HG representation
+(a consequence of the ladder-operator recurrence).
+
+This avoids evaluating the full remapped basis $\BW(r_\mathrm{out})$ at
+every quadrature point, but the approximation breaks down when
+$|\delta r| / w_{S1}$ is not small.  For the AFL12-18 at typical operating
+points, $|\delta r| \lesssim \SI{20}{\micro m}$ while
+$w_{S1} \approx \SI{2.2}{mm}$, so the expansion converges rapidly
+and agrees with the exact operator to $0.05$--$0.6\%$ in finesse.
+
+\paragraph{Limitation.}
+The parity expansion is a fast approximation \emph{to} the Exact operator,
+not a new physical model.  It reproduces the Exact result to high accuracy
+but does not capture any angle-dependent effects ($c_{22}\,y^2\theta^2$,
+$c_{04}\,\theta^4$, etc.)\ that the Exact operator itself misses.  For
+problems where angle-dependent Seidel terms are important, we need an
+operator that goes \emph{beyond} Exact.
+
+
+\subsection{Van Vleck (Point Eikonal) Propagator}
+\label{sec:vanvleck-operator}
+
+A natural approach to capturing angle-dependent effects is the Van Vleck
+semiclassical propagator, which composes forward and backward half-trip
+kernels at the M2 mirror plane:
+\begin{equation}
+  K(y_\mathrm{out}, y_\mathrm{in})
+  = \sqrt{\frac{1}{i\lambda}
+    \left|\frac{\partial^2 S}{\partial y_\mathrm{out}\,\partial y_\mathrm{in}}
+    \right|}
+  \;\exp(ik\,S(y_\mathrm{out}, y_\mathrm{in})),
+  \label{eq:vv-kernel}
+\end{equation}
+where $S$ is the point eikonal (optical path length) along the classical
+ray connecting~$y_\mathrm{in}$ and~$y_\mathrm{out}$.  The catseye
+round-trip kernel is the M2 composition
+\begin{equation}
+  K_\mathrm{RT}(r', r)
+  = \int K_\mathrm{bwd}(r', y_\mathrm{M2})\;
+        K_\mathrm{fwd}(y_\mathrm{M2}, r)\;\dd y_\mathrm{M2}.
+  \label{eq:vv-composition}
+\end{equation}
+
+\paragraph{Change of variables.}
+For each input radius~$r$ at~S1, the code traces a fan of rays at angles
+$\theta \in [-6w_\mathrm{M2}/B_h,\;+6w_\mathrm{M2}/B_h]$ through the
+forward half-trip (S1$\to$M2), reflects at M2, and traces the backward
+half-trip (M2$\to$S1).  The M2 composition integral~\eqref{eq:vv-composition}
+becomes, via the change of variables
+$\dd y_\mathrm{M2} = |\partial y_\mathrm{M2}/\partial\theta|\,\dd\theta$,
+\begin{equation}
+  Z(r)
+  = \int
+    \left|\frac{\partial y_\mathrm{M2}}{\partial\theta}\right|
+    \exp\!\bigl(ik\,[\OPL_\mathrm{fwd}(r,\theta) + \OPL_\mathrm{bwd}(r,\theta)
+    - \OPL_\mathrm{RT}(r,0)]\bigr)\,\dd\theta.
+  \label{eq:vv-Z}
+\end{equation}
+In the paraxial limit, $\partial y_\mathrm{M2}/\partial\theta = B_h$
+(constant), and the Jacobian weight is uniform.  The non-paraxial
+variation of this weight shifts the effective center of the coherent
+integral, producing a phase correction
+\begin{equation}
+  \Delta\phi_\mathrm{VV}(r) = \arg Z(r)
+  \label{eq:vv-phase}
+\end{equation}
+relative to the $\theta = 0$ OPL.  This phase is purely real
+(no additional amplitude correction is needed, since the $\theta = 0$
+ray trace already provides the correct Jacobian for the HG projection).
+
+\paragraph{Why Van Vleck $\approx$ exact.}
+The kernel width at~S1 scales as $w_\mathrm{M2} \approx \SI{1}{\micro m}
+\ll w_{S1} \approx \SI{2.2}{mm}$, so the $\theta$-integral in
+\eqref{eq:vv-Z} is sharply peaked around $\theta = 0$ (stationary phase).
+The VV corrections arise from the non-paraxial variation of
+$|\partial y_\mathrm{M2}/\partial\theta|$ across this narrow angular range;
+for the AFL12-18, this variation is $\sim\!8\%$, producing phase shifts
+$\lesssim 10^{-4}$~rad---comparable to the angle-dependent Seidel terms
+but computed from a different physical principle.
+
+\paragraph{Limitation: the chirp--mode coupling problem.}
+While the scalar VV phase correction~\eqref{eq:vv-phase} is useful,
+attempting to extend the Van Vleck integral to capture mode-dependent
+angle corrections fails.  This is detailed in
+\cref{sec:architecture} below.  In brief, the VV kernel is dominated
+by a quadratic chirp ($\propto B_\mathrm{cat}\,\theta^2$) that is
+entangled with the mode shift ($\propto B_\mathrm{cat}\,\theta$),
+making mode-resolved angle corrections ill-conditioned.  The resulting
+$0.4$--$3\%$ finesse scatter reflects this difficulty.
+
+
+\subsection{Weyl Quantization of Angle-Dependent Aberrations}
+\label{sec:weyl-operator}
+
+The Weyl operator solves the angle-dependence problem by working entirely
+in mode space, avoiding the oscillatory $\theta$-integrals that plague
+the Van Vleck approach.  It supplements the exact catseye with an explicit
+correction for angle-dependent Seidel terms.  The round-trip wavefront
+cross-terms
+\begin{equation}
+  W_\mathrm{cross}(y,\theta)
+  = c_{22}\,y^2\theta^2 + c_{04}\,\theta^4
+  + c_{31}\,y^3\theta + c_{13}\,y\,\theta^3 + \cdots
+  \label{eq:W-cross}
+\end{equation}
+are extracted by tracing the half-trip at a grid of $(y,\theta)$ values
+and fitting a polynomial after subtracting the position-only and
+paraxial-quadratic contributions.  Each monomial
+$c_{mn}\,y^m\,\theta^n$ is promoted to a quantum operator via Weyl
+(symmetric) ordering,
+\begin{equation}
+  \widehat{y^m\theta^n}_\mathrm{W}
+  = \tfrac{1}{2}\bigl(\hat{y}^m\,\hat{\theta}^n
+    + \hat{\theta}^n\,\hat{y}^m\bigr),
+\end{equation}
+where $\hat{y}$ and $\hat{\theta}$ are the HG ladder operators
+\begin{equation}
+  \hat{y} = \frac{w}{\sqrt{2}}(\hat{a} + \hat{a}^\dagger), \qquad
+  \hat{\theta} = \frac{i}{kw\sqrt{2}}(\hat{a}^\dagger - \hat{a}).
+\end{equation}
+The total Weyl operator is
+\begin{equation}
+  \mathbf{C}_\mathrm{Weyl}
+  = \mathbf{C}_\mathrm{exact}\;
+    \exp\!\bigl(ik\,\hat{W}_\mathrm{cross}\bigr),
+  \label{eq:C-weyl}
+\end{equation}
+where the matrix exponential is computed in the truncated HG basis via
+\texttt{scipy.linalg.expm}.  Because $\hat{W}_\mathrm{cross}$ is
+Hermitian, the exponential is unitary, preserving passivity.
+
+For the AFL12-18 telescope mode ($w_{S1} \approx \SI{2.2}{mm}$), the
+dominant cross-term is $c_{22}\,w_{S1}^2\,\theta_0^2 \sim 10^{-4}$~rad
+(with $\theta_0 = \lambda/\pi w_{S1}$), giving a $\sim\!2\%$ finesse
+correction relative to the exact operator.
+
+\paragraph{Limitation.}
+The Weyl operator is the most accurate scalar catseye operator, but
+it treats the lens surfaces as ideal (no coating).  In cavities where
+the AR coating is the dominant loss mechanism, the scalar operators
+overestimate finesse by up to an order of magnitude.
+
+
+\subsection{Why Exact + Weyl Is the Right Architecture}
+\label{sec:architecture}
+
+The operator implementations above decompose the catseye round-trip into
+two pieces:
+\begin{enumerate}
+  \item \textbf{Exact operator} $\mathbf{C}_\mathrm{exact}$: a ray trace
+    at $\theta = 0$ giving the full nonlinear coordinate remapping
+    $r \to r_\mathrm{out}(r)$, Jacobian, aperture clipping, and
+    position-dependent OPL to all orders in~$r$.
+  \item \textbf{Weyl correction}
+    $\exp(ik\,\hat{W}_\mathrm{cross})$: angle-dependent aberrations
+    ($c_{22}\,y^2\theta^2$, $c_{04}\,\theta^4$, degree~6 terms)
+    applied as a unitary mode-space operator via Weyl quantization.
+\end{enumerate}
+This separation may appear ad hoc, but it is in fact forced by the
+structure of the problem.  Below we explain why a unified approach---one
+that treats position and angle effects within a single integral---fails,
+and why the piecemeal decomposition is optimal.
+
+\paragraph{The catseye round-trip is smooth; the individual surfaces
+are not.}
+The refraction phase screen at a single asphere surface,
+$\exp[ik(n{-}1)\,\mathrm{sag}(r)]$, oscillates at
+$\sim\!17\,000$~rad across the beam aperture ($r \lesssim 3w_{S1}$),
+corresponding to a phase gradient of
+$\sim\!34\,000$~rad/mm at the beam edge.  Any spatial-grid approach
+(angular spectrum, Collins integral) requires
+$\Delta x < \pi / (dk/dr) \approx \SI{0.09}{\micro m}$, giving
+$N > 90\,000$ grid points per axis---impractical.  Gauss--Hermite
+quadrature in the HG basis suffers the same problem: the integrand of
+$\langle n|\,e^{ik\,\mathrm{sag}(r)}\,|m\rangle$ oscillates too
+rapidly to converge with $n_\mathrm{quad} \sim 200$.
+
+By contrast, the catseye \emph{round-trip} OPL is smooth because the
+retroreflection cancels most of the surface phase: the residual
+(aberration) phase is $\lesssim 0.05$~rad at $r = w_{S1}$, varying
+slowly enough for the BW quadrature to converge easily.  The exact
+operator exploits this cancellation by ray-tracing the \emph{entire}
+round trip at $\theta = 0$ and projecting the result into the HG basis.
+
+\paragraph{The VV kernel chirp problem.}
+A natural question is whether the Van Vleck
+composition~\eqref{eq:vv-composition} can be extended to capture
+\emph{mode-dependent} angle corrections, by evaluating HG modes inside
+the $\theta$-integral:
+\begin{equation}
+  F_{nm}(r)
+  = \int \psi_n\bigl(r_\mathrm{out}(r,\theta)\bigr)\;
+    K(r,\theta)\;\dd\theta,
+  \label{eq:vv-mode-basis}
+\end{equation}
+with $K(r,\theta) = \exp[ik\,\Delta\OPL(r,\theta)]\,
+|\partial y_\mathrm{M2}/\partial\theta|$ and
+$\Delta\OPL = \OPL_\mathrm{RT}(r,\theta) - \OPL_\mathrm{RT}(r,0)$.
+One would then replace the fixed-$\theta$ output modes in the exact
+operator with the $\theta$-averaged $F_{nm}/Z_0$.
+
+This fails because of a \emph{chirp--mode coupling} in the VV kernel.
+The kernel phase is dominated by a quadratic chirp,
+\begin{equation}
+  \Delta\OPL(r,\theta) \approx -B_\mathrm{cat}\;\theta^2/2,
+  \label{eq:chirp}
+\end{equation}
+where $B_\mathrm{cat} \approx \SI{17.6}{mm}$ is the $B$ element of the
+unfolded catseye ABCD matrix.  Simultaneously, the output position shifts
+as $r_\mathrm{out}(r,\theta) \approx r_\mathrm{out}(r,0)
++ B_\mathrm{cat}\,\theta$.  These two effects are linked by the
+\emph{same} ABCD parameter $B_\mathrm{cat}$: the chirp IS the
+Fresnel propagation kernel, and the position shift IS the corresponding
+ray displacement.
+
+In the HG basis, this chirp--shift combination is precisely the
+\textbf{Gouy rotation}---a diagonal operation
+$e^{i(2n{+}1)\gouy_\mathrm{cat}/2}$ already captured by the FrFT
+in the round-trip matrix.  The HG modes self-reproduce under the
+combined chirp and shift:
+\[
+  \int \psi_n(r_0 + B_\mathrm{cat}\,\theta)\;
+  e^{-ikB_\mathrm{cat}\theta^2/2}\;\dd\theta
+  \;\propto\; \psi_n(r_0)\;e^{in\gouy}.
+\]
+The Gouy phase emerges as a global eigenvalue; no mode mixing occurs
+from the paraxial part of the kernel.  Any \emph{physical}
+mode-mixing corrections come from the non-quadratic residual
+of~$\Delta\OPL$, which is $\sim\!100\times$ smaller than the chirp.
+
+Numerically, the chirp--mode coupling manifests in three ways:
+\begin{itemize}
+  \item \textbf{Integration range}: the VV kernel coherence width is
+    $\sigma_\theta = 1/\sqrt{k_0\,|B_\mathrm{cat}|}
+    \approx \SI{2.7}{mrad}$, but the current integration
+    range ($\pm 6\,w_\mathrm{M2}/B_h$) covers only
+    $\pm 0.5\,\sigma_\theta$.  Widening to
+    $\pm 3\,\sigma_\theta$ introduces
+    $\sim\!4.5$~rad of phase swing, making $F_{nm}$ oscillatory and
+    poorly conditioned.
+  \item \textbf{Normalization}: the coherent sum $|Z_0|$ is smaller
+    than the incoherent sum $\int|K|\,\dd\theta$ by
+    $\sim\!0.15\%$ (chirp decoherence), so dividing $F_{nm}/Z_0$
+    inflates the operator, giving $\sigma_\mathrm{max} > 1$
+    (passivity violation).
+  \item \textbf{De-chirping}: removing the quadratic
+    phase~\eqref{eq:chirp} before integrating eliminates the
+    oscillation but destroys the Fresnel self-reproduction.  The
+    de-chirped $F_{nm}/Z_0^\mathrm{dc}$ then averages the modes
+    over a flat kernel of width
+    $\pm B_\mathrm{cat}\cdot 4\sigma_\theta \approx
+    \pm\SI{190}{\micro m}$, producing an artificial
+    mode-dependent attenuation ($\sim\!1.6\%$ per mode at $n = 14$).
+\end{itemize}
+All three approaches (chirped, Re-projected, and de-chirped) give
+\emph{worse} accuracy than the scalar VV
+phase~\eqref{eq:vv-phase}---confirming that mode-dependent corrections
+cannot be reliably extracted from the $\theta$-integral.
+
+\paragraph{Why the Weyl avoids the chirp.}
+The Weyl correction~\eqref{eq:C-weyl} circumvents the chirp problem
+entirely by working in \textbf{mode space} rather than position space.
+The cross-term coefficients $c_{mn}$ are extracted from a polynomial
+fit to the ray-traced OPL surface; no oscillatory $\theta$-integral
+is required.  The Weyl Hamiltonian
+$\hat{W}_\mathrm{cross} = c_{22}\,\hat{y}^2\hat{\theta}^2
++ c_{04}\,\hat{\theta}^4 + \cdots$ is applied as a unitary phase
+correction in the HG basis.  At the eigenmode scale
+($r \sim w_{S1}$, $\theta \sim w_\mathrm{M2}/B_h$),
+the dominant cross-term phase is
+$k\,c_{22}\,w_{S1}^2\,\theta_0^2 \sim 5 \times 10^{-5}$~rad---very
+small, confirming that almost all of the catseye physics (coordinate
+remapping, Jacobian, aberration phase to all orders in~$r$) is
+captured by the exact operator.
+The Weyl correction adds the residual \emph{angle-dependent} wavefront
+curvature (position-dependent defocus from $c_{22}$, and pure angle
+aberration from $c_{04}$) that the $\theta = 0$ ray trace cannot see.
+The matrix exponential $\exp(ik\,\hat{W}_\mathrm{cross})$ captures
+these phase effects to all orders in the Seidel coefficients, limited
+only by the polynomial degree of the fit.
+
+\paragraph{Completeness of the decomposition.}
+For on-axis operation, the position-dependent aberrations
+($c_{40}\,y^4$, $c_{60}\,y^6$, \ldots) are fully captured by the
+exact operator's ray trace, which includes the asphere surface
+prescription to all orders.  The angle-dependent aberrations split
+into:
+\begin{itemize}
+  \item \emph{Paraxial} ($c_{02}\,\theta^2$): captured by the Gouy
+    rotation (FrFT diagonal phase).
+  \item \emph{Seidel and beyond} ($c_{22}\,y^2\theta^2$,
+    $c_{04}\,\theta^4$, $c_{42}\,y^4\theta^2$, $c_{24}\,y^2\theta^4$,
+    $c_{06}\,\theta^6$): captured by the Weyl operator
+    (\texttt{max\_degree = 6}).
+  \item \emph{Degree $\geq 8$}: not yet included; responsible for the
+    residual $\sim\!2\%$ finesse error.
+\end{itemize}
+No low-order angle-dependent terms are missing.  The $\sim\!2\%$ gap
+can be closed by increasing \texttt{max\_degree}, at the cost of
+additional Lie generators in $\hat{W}_\mathrm{cross}$.
+
+\paragraph{Could a unified approach work?}
+Three alternatives to the exact\,+\,Weyl decomposition were
+considered:
+\begin{enumerate}
+  \item \textbf{Step-by-step HG propagation} through the thick lens
+    (refraction screens at each surface, FrFTs through the glass and
+    free space).  Fails because the single-surface refraction phase
+    oscillates too rapidly for HG quadrature
+    ($\sim\!17\,000$~rad across the beam).
+  \item \textbf{Lie algebraic (Dragt--Finn) factorisation}: represents
+    the full round-trip as
+    $\mathcal{F}\,\exp(ik\hat{f}_4)\,\exp(ik\hat{f}_6)\cdots$
+    with generators fitted from ray data.  Unified and systematic, but
+    \emph{truncates position effects} to the polynomial degree---losing
+    the all-order accuracy of the exact operator's ray trace.
+  \item \textbf{Full Van Vleck (point-eikonal) integral}: the
+    generating-function integral
+    $\iint \sqrt{J}\,e^{ikF_1(y,y')}\,\psi_n(y')\,\psi_m(y)
+    \,\dd y\,\dd y'$ has the same chirp problem described above.
+\end{enumerate}
+The piecemeal decomposition is thus not a convenience but a
+\emph{necessity}: the round-trip smoothness that makes the HG
+projection tractable only emerges after composing the violent
+single-surface refractions, so position effects must be handled via
+the full round-trip ray trace.  Angle effects, being well-described
+by low-degree polynomials, are cleanly separated into mode-space
+operators.  The exact\,+\,Weyl architecture exploits the best
+representation for each class of physics.
+
+\subsection{Vector Weyl: Polarisation-Dependent Coating Model}
+\label{sec:vector-weyl}
+
+The Vector Weyl operator extends the scalar Weyl operator to account for
+the angle- and polarisation-dependent transmission of multilayer
+dielectric anti-reflection coatings on the lens surfaces.  This is the
+most physically complete operator available.
+
+\paragraph{Transfer-matrix coating model.}
+Each AR coating is described by a stack of dielectric layers with
+specified refractive indices~$n_i$ and thicknesses~$d_i$.  At each
+radial position on the lens, the air-side angle of incidence (AOI) is
+obtained from the ray-trace interpolation tables (the same tables used
+by the exact operator).  The $2\times 2$ transfer matrix for the
+multilayer stack is then evaluated at that AOI, yielding complex
+transmission amplitudes $t_s(\mathrm{AOI})$ and $t_p(\mathrm{AOI})$
+for the TE (s) and TM (p) polarisations.
+
+\paragraph{IBS vs.\ ALD deposition.}
+Two deposition methods are supported.  Atomic layer deposition (ALD)
+deposits conformally: each layer has a uniform physical thickness~$d_i$
+independent of the surface geometry.  Ion beam sputtering (IBS)
+deposits directionally: the layer thickness on a tilted surface is
+reduced to $d_i\cos\alpha$, where $\alpha$ is the local surface tilt
+angle.  This tilt-dependent thinning is the dominant source of
+angle-dependent coating loss in IBS-coated aspheres, because the
+asphere's surface tilt can exceed~$30^\circ$ at the beam aperture edge.
+
+\paragraph{Jones matrix construction.}
+At each spatial point $(x,y)$ on the lens, the coating transmission
+through all four surface interactions (S1 forward, S2 forward, S2
+backward, S1 backward) is composed into a total $2\times 2$ Jones
+matrix.  The local $s/p$ frame, defined by the surface normal, is
+related to the global $x/y$ frame by the azimuthal angle
+$\varphi = \arctan(y/x)$:
+\begin{equation}
+  \mathbf{J}_{xy}(r,\varphi)
+  = \mathbf{R}(-\varphi)\,
+    \begin{pmatrix}t_p(r) & 0 \\ 0 & t_s(r)\end{pmatrix}
+    \mathbf{R}(\varphi),
+\end{equation}
+where $\mathbf{R}(\varphi)$ is the $2\times 2$ rotation matrix.
+The total Jones matrix for the round trip is the ordered product
+\begin{equation}
+  \mathbf{J}_\mathrm{tot}(r,\varphi)
+  = \mathbf{J}_{\mathrm{S1,bwd}}\,
+    \mathbf{J}_{\mathrm{S2,bwd}}\,
+    \mathbf{J}_{\mathrm{S2,fwd}}\,
+    \mathbf{J}_{\mathrm{S1,fwd}}.
+\end{equation}
+
+\paragraph{Block operator.}
+The scalar catseye operator $\mathbf{C}_\mathrm{exact}$ maps an
+$N_\mathrm{2d}$-dimensional mode vector to another.  For two
+polarisations the state space doubles.  The vector operator is a
+$2N_\mathrm{2d}\times 2N_\mathrm{2d}$ block matrix
+\begin{equation}
+  \mathbf{C}_\mathrm{vec}
+  = \begin{pmatrix}
+      \mathbf{C}_{xx} & \mathbf{C}_{xy} \\
+      \mathbf{C}_{yx} & \mathbf{C}_{yy}
+    \end{pmatrix},
+\end{equation}
+where each block is assembled by multiplying the scalar remapping
+kernel by the appropriate Jones component:
+\begin{equation}
+  (\mathbf{C}_{\alpha\beta})_{nm}
+  = \sum_k \BW_\mathrm{remap}(n,k)\,
+    f(r_k)\,J_{\alpha\beta}(r_k,\varphi_k)\,\BW(m,k),
+\end{equation}
+with $f(r_k)$ the combined clip$\,\times\,$phase$\,\times\,\sqrt{J}$
+factor from the scalar exact operator and $\alpha,\beta \in \{x,y\}$.
+
+The Weyl angle-dependent correction is applied block-diagonally:
+\begin{equation}
+  \mathbf{C}_\mathrm{vector}
+  = \mathbf{C}_\mathrm{vec}\;
+    \bigl(\mathbf{I}_2 \otimes \mathbf{U}_\mathrm{cross}\bigr),
+\end{equation}
+where $\mathbf{U}_\mathrm{cross} = \exp(ik\,\hat{W}_\mathrm{cross})$
+is the same unitary Weyl operator defined in \cref{sec:weyl-operator}.
+
+\paragraph{Eigenvalue problem.}
+The dominant eigenvalue of $\mathbf{C}_\mathrm{vector}$ gives the
+round-trip survival amplitude including all polarisation mixing, and
+hence the finesse $F = \pi|\lambda_0|/(1-|\lambda_0|^2)$.  Because
+$t_s \neq t_p$ for non-normal incidence, the coating introduces
+cross-polarisation coupling ($J_{xy} \neq 0$) and polarisation-dependent
+loss, both of which reduce finesse.  For the AFL12-18 asphere with a
+5-layer QWOT AR stack, ALD coatings typically yield
+$F_\mathrm{peak} \approx 400$ while IBS coatings yield
+$F_\mathrm{peak} \approx 300$ (with $\sigma = 0.01$~wave form errors,
+10~realisations), the difference arising primarily from the IBS
+tilt-dependent thickness variation.
+
+
+%% ============================================================
+\section{Form Errors}
+\label{sec:form-errors}
+%% ============================================================
+
+Mirror surface roughness is modeled as band-limited random phase screens.
+Each realization is generated by:
+\begin{enumerate}
+  \item Creating a 2D grid of random Fourier coefficients.
+  \item Applying a bandpass filter in spatial frequency, keeping
+    $k \in [2\pi/w_\mathrm{max},\; 2\pi/w_\mathrm{min}]$.
+  \item Scaling to the desired RMS height $\sigma$ (in waves).
+  \item Transforming to real space via inverse FFT.
+\end{enumerate}
+Typical parameters: $\sigma = 0.01$~waves, $w_\mathrm{min} = \SI{0.5}{mm}$,
+$w_\mathrm{max} = \SI{5}{mm}$, with 10--50~realizations.
+
+Each screen is projected onto the HG basis using the precomputed $\BW$~matrix:
+\begin{equation}
+  \mathbf{F} = (\BW \cdot e^{ikh})\;\BW^\mathsf{T},
+\end{equation}
+and the perturbed S1 operator becomes $\mathbf{F}\,\mathbf{S}_1$.
+Because $\BW$ is precomputed once per $\varepsilon$ point, each additional
+form error realization requires only one $(N_\mathrm{2d}\times n_q^2)
+\times(n_q^2\times N_\mathrm{2d})$ multiply plus one
+$N_\mathrm{2d}\times N_\mathrm{2d}$ eigendecomposition.
+
+
+%% ============================================================
+\section{Spin-Orbit Coupling of Cavity Eigenmodes}
+\label{sec:soc}
+%% ============================================================
+
+The Vector Weyl operator doubles the state space from
+$N_\mathrm{2d} = N_\mathrm{max}^2$ scalar modes to
+$2N_\mathrm{2d}$ vector modes (two polarisations per spatial mode).
+In a rotationally symmetric cavity the coating Jones matrix has the
+azimuthal structure
+$\mathbf{J}(r,\varphi) = \mathbf{R}(-\varphi)\,
+\mathrm{diag}(t_p,t_s)\,\mathbf{R}(\varphi)$, where $t_s \neq t_p$
+for non-normal incidence.  This radial birefringence couples the
+spatial and polarisation degrees of freedom of the cavity eigenmodes---a
+photonic analogue of spin-orbit coupling.
+
+\subsection{Symmetry and the Natural Basis}
+
+The cylindrical symmetry of the on-axis cavity
+suggests decomposing the eigenstates in the basis of orbital angular
+momentum (LG modes with azimuthal index~$l$) and spin angular
+momentum (circular polarisations $\sigma_\pm$ with spin~$s = \pm 1$).
+The LG modes are formed from the HG modes by the standard relations:
+\begin{equation}
+  \mathrm{LG}_{\pm 1} = \frac{1}{\sqrt{2}}
+  \bigl(\mathrm{HG}_{10} \pm i\,\mathrm{HG}_{01}\bigr),
+  \label{eq:lg-n1}
+\end{equation}
+and the circular polarisations from the linear ones:
+\begin{equation}
+  \sigma_\pm = \frac{1}{\sqrt{2}}
+  \bigl(\hat{x} \pm i\,\hat{y}\bigr).
+\end{equation}
+In this basis each state carries a total angular momentum
+$J = l + s$.  For the on-axis cavity the round-trip operator commutes
+with the rotation generator, so $J$ is a good quantum number and
+the eigenstates are states of definite~$J$.
+
+\paragraph{TEM$_{00}$ ($l = 0$):}
+For the fundamental mode the intensity is azimuthally symmetric;
+$\sigma_+$ and $\sigma_-$ copies sample identical azimuthal averages
+of $t_s$ and $t_p$.  The two TEM$_{00}$ eigenvalues are therefore
+exactly degenerate (confirmed numerically to
+$\Delta|\lambda| < 10^{-14}$), as expected for $J = \pm 1$ states
+related by time reversal.
+
+\paragraph{Higher-order modes.}
+The $n = 1$ manifold has four bare states:
+$|\mathrm{LG}_{\pm 1},\sigma_\pm\rangle$.  The coating birefringence
+mixes $l$ and $s$ through the azimuthal dependence of the Jones
+matrix, splitting the manifold by total angular momentum.
+Numerical decomposition of the eigenvectors confirms that the
+eigenmodes are pure $J$~eigenstates to high accuracy.
+
+\subsection{Numerical Results}
+
+The following results are for the default telescope configuration
+(AFL12-18 asphere with 5-layer QWOT IBS coating, $\beta = 0.5$,
+$N_\mathrm{max} = 14$) at the peak-finesse operating point
+$\varepsilon \approx \SI{2.7}{\micro m}$.  The physical cavity
+length is $L \approx \SI{634}{mm}$, giving
+$\mathrm{FSR} \approx \SI{237}{MHz}$.
+
+\paragraph{$n = 1$ manifold: $J$~eigenstates.}
+Projecting the four eigenvectors onto the
+$|\mathrm{LG}_l,\sigma_s\rangle$ basis yields pure $J$ states:
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Eigenmode & $J$ & $F$ & Linewidth \\
+\midrule
+$\frac{1}{\sqrt{2}}\bigl(|\mathrm{LG}_{+1},\sigma_-\rangle
+  + |\mathrm{LG}_{-1},\sigma_+\rangle\bigr)$
+  & $0$ (anti-aligned) & 395 & \SI{599}{kHz} \\[4pt]
+$\frac{1}{\sqrt{2}}\bigl(|\mathrm{LG}_{+1},\sigma_+\rangle
+  + |\mathrm{LG}_{-1},\sigma_-\rangle\bigr)$
+  & $\pm 2$ (co-aligned) & 350 & \SI{677}{kHz} \\
+\bottomrule
+\end{tabular}
+\end{center}
+Each row is doubly degenerate (time-reversal partner with $J \to -J$
+or equivalent $\pi$~rotation), giving four modes total with finesses
+395, 350, 350, and 313.
+
+The $J = 0$ modes---in which orbital and spin angular momentum are
+\emph{anti-aligned}---have higher finesse than the $|J| = 2$ modes,
+where they are co-aligned.  The spin-orbit frequency splitting
+between the two $J$~sectors is $\approx \SI{108}{kHz}$, or
+$0.18$~linewidths---unresolved but not negligible.
+
+\paragraph{$n = 2$ manifold: partial $J$~decomposition.}
+The six bare modes (LG$_{+2}$, LG$_{0}$, LG$_{-2}$, each
+$\times$ $\sigma_\pm$) span $J = \pm 3, \pm 1, \pm 1$.  The
+eigenmodes split into three groups:
+\begin{itemize}
+  \item \textbf{$|l| = 2$ sector} ($F \approx 141$, two pairs):
+    the eigenmodes mix $|J| = 3$ and $|J| = 1$ components
+    significantly ($\sim\!28\%/22\%$ probability each),
+    indicating that $J$ is no longer a sharp quantum number for
+    the $|l| = 2$ states.  The higher-order coupling mixes
+    different $J$~sectors.  The two pairs are nearly degenerate,
+    split by only $\sim\!\SI{8}{kHz}$.
+  \item \textbf{$l = 0$ sector} ($F \approx 104$, one pair):
+    the $\mathrm{LG}_0$ modes decompose cleanly as
+    $\sim\!66\%\;\sigma_-$ and $\sim\!34\%\;\sigma_+$
+    (or vice versa for the partner), showing a preferred
+    circular polarisation.  These modes are split by
+    $\approx \SI{2.3}{MHz}$ ($> 1$~linewidth) from the
+    $|l| = 2$ group.
+\end{itemize}
+
+\subsection{Physical Interpretation}
+
+The spin-orbit coupling arises because the coating's transmission
+depends on the angle of incidence, which varies radially across the
+lens surface.  The local $s/p$ frame is tied to the surface normal
+(a radial direction), so the birefringence is purely radial.
+A mode carrying orbital angular momentum~$l$ has an azimuthally
+rotating intensity pattern; its interaction with the radial
+birefringence depends on the relative handedness of the orbital and
+spin angular momenta.  When $l$ and $s$ are anti-aligned ($J = 0$),
+the rotating intensity pattern and rotating polarisation partially
+cancel, sampling the $s/p$ splitting more symmetrically and producing
+lower loss.
+
+For the $n = 1$ manifold, $J$ is an exact quantum number because the
+coupling involves only $|l| = 1$ states, for which the azimuthal
+Fourier components of the Jones matrix connect $l$ and $l \pm 2$
+(i.e., $\Delta l = \pm 2$) and thus mix only within the
+$\{|\mathrm{LG}_{+1},\sigma_-\rangle,\;
+|\mathrm{LG}_{-1},\sigma_+\rangle\}$ ($J = 0$) and
+$\{|\mathrm{LG}_{+1},\sigma_+\rangle,\;
+|\mathrm{LG}_{-1},\sigma_-\rangle\}$ ($|J| = 2$) subspaces
+separately.  For the $n = 2$ manifold the $|l| = 2$ and $l = 0$
+sectors are connected by the same $\Delta l = \pm 2$ selection
+rule, mixing different~$J$ sectors and making $J$ only an
+approximate quantum number.
+
+The splitting scales with $|t_p - t_s|$, which in turn scales with
+the AOI at the lens surface---up to $\sim\!48^\circ$ at the aperture
+edge for the AFL12-18 asphere.  IBS coatings (where tilt-dependent
+layer thinning increases the angle dependence) produce an $n = 1$ SOC
+splitting of $\sim\!0.2$~linewidths.  ALD coatings, being conformal,
+produce smaller $s/p$ splitting and correspondingly weaker SOC.
+
+
+%% ============================================================
+\section{Computational Performance}
+\label{sec:performance}
+%% ============================================================
+
+\subsection{Timing Breakdown}
+
+\Cref{tab:timing} shows the cost per $\varepsilon$ point for the HG~2D solver
+at $N_\mathrm{max} = 14$ (196~modes) with FrFT catseye screens enabled,
+measured on an Apple M-series processor.
+
+\begin{table}[H]
+\centering
+\caption{Computational cost per $\varepsilon$ point ($N_\mathrm{max}=14$,
+  $n_q = 112$, FrFT screens on, single form-error realization).}
+\label{tab:timing}
+\begin{tabular}{@{}lrrp{6cm}@{}}
+\toprule
+\textbf{Component} & \textbf{Time (ms)} & \textbf{Fraction} & \textbf{Operation} \\
+\midrule
+Cavity geometry + ray trace  &  10 &  12\% & ABCD matrices, vectorized ray trace on $101\times51$ grid \\
+Catseye FrFT operator        &   3 &   4\% & $r^4$ eigendecomposition, FrFT phases \\
+$\BW$ basis precompute       &   6 &   7\% & HG mode evaluation on $n_q^2$ quadrature grid \\
+S1 operator build            &  55 &  66\% & $(\BW\cdot\mathbf{f})\,\BW^\mathsf{T}$: $(196\times12544)\times(12544\times196)$ \\
+Round-trip matrix build      &   1 &   1\% & Diagonal FrFT + matrix products \\
+Eigendecomposition           &   8 &  10\% & \texttt{numpy.linalg.eig} on $196\times196$ complex \\
+\midrule
+\textbf{Total}               & \textbf{$\sim$83} & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Dominant Bottleneck: S1 Operator Projection}
+
+The $\BW\mathbf{f}\,\BW^\mathsf{T}$ matrix multiply in \cref{eq:BW-product}
+accounts for $\approx$66\% of the total time.  This is a dense complex
+matrix multiply of dimensions
+$(N_\mathrm{2d} \times n_q^2) \times (n_q^2 \times N_\mathrm{2d})$,
+requiring $\sim 2\,N_\mathrm{2d}^2\,n_q^2$ complex FLOPs.
+For $N_\mathrm{max} = 14$ and $n_q = 112$:
+$2 \times 196^2 \times 12544 \approx 10^9$ FLOPs.
+
+This cost scales as $O(N_\mathrm{max}^4\cdot n_q)$
+(since $N_\mathrm{2d} = N_\mathrm{max}^2$ and $n_q \propto N_\mathrm{max}$).
+The quadrature grid~$n_q$ must be large enough to resolve the highest HG mode
+multiplied by the aperture step function.  Because the circular aperture
+creates a discontinuity, the convergence of trapezoidal quadrature is only
+$O(1/n_q)$ rather than exponential, limiting how much $n_q$ can be reduced.
+
+\subsection{Ray Tracing: A Solved Bottleneck}
+
+The 2D Seidel cross-term ray trace was originally the dominant cost at
+$\sim$\SI{350}{ms} per point.  The scalar Python function traced one ray at a
+time through a double \texttt{for} loop over the $(y, \theta)$ grid:
+$101 \times 51 \times 2 = 10{,}302$ individual function calls, each involving
+Newton iteration, Snell's law, and OPL accumulation.
+
+The vectorized implementation processes the entire meshgrid in a single NumPy
+call.  All operations (surface intersection via Newton iteration, Snell's law
+refraction, OPL accumulation) operate on arrays of rays simultaneously, with
+\texttt{np.where} masks handling TIR and degenerate cases.  This achieved a
+\textbf{110$\times$ speedup} (\SI{3}{ms} vs.\ \SI{350}{ms}), making ray
+tracing a negligible fraction of the total cost.
+
+\subsection{Eigenvalue Decomposition}
+
+The full eigendecomposition of the $196\times 196$ round-trip matrix takes
+$\sim$\SI{8}{ms} via LAPACK \texttt{ZGEEV} (called through
+\texttt{numpy.linalg.eig}).  Although only the dominant eigenvalue~$\eig_0$
+is needed, iterative methods (power iteration, Arnoldi) fail for this problem:
+the eigenvalue gap
+$|\eig_2/\eig_1| = 0.997$
+is too small.  In a high-finesse cavity, many low-order modes have similar
+round-trip loss ($|\eig| \approx 1 - \mathcal{L}$ with $\mathcal{L} \ll 1$),
+so power iteration would require $\sim$8{,}000 iterations to converge to
+$10^{-12}$ accuracy---far slower than direct eigendecomposition.
+
+\subsection{$N_\mathrm{max}$ Convergence}
+
+The choice of $N_\mathrm{max}$ trades accuracy for speed.
+\Cref{tab:nmax} shows the convergence of the fundamental-mode finesse and
+total computation time.
+
+\begin{table}[H]
+\centering
+\caption{Finesse accuracy and timing vs.\ $N_\mathrm{max}$.
+  Reference: $N_\mathrm{max}=20$, $\mathcal{F}=52.6$.}
+\label{tab:nmax}
+\begin{tabular}{@{}rrrrc@{}}
+\toprule
+$N_\mathrm{max}$ & Modes & $\mathcal{F}$ & Error & Time (ms) \\
+\midrule
+10 & 100 & 55.6 & $+5.6\%$ & 36 \\
+12 & 144 & 54.1 & $+2.7\%$ & 54 \\
+14 & 196 & 53.0 & $+0.8\%$ & 83 \\
+16 & 256 & 52.8 & $+0.3\%$ & 128 \\
+18 & 324 & 52.9 & $+0.5\%$ & 181 \\
+20 & 400 & 52.6 & (ref) & 259 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The default $N_\mathrm{max} = 14$ provides sub-percent accuracy at a
+$3.1\times$ speedup relative to $N_\mathrm{max}=20$.
+
+\subsection{Parallelism and Sweep Structure}
+
+A typical sweep computes $\mathcal{F}(\varepsilon)$ over 30--100 values
+of~$\varepsilon$, optionally crossed with multiple aperture sizes,
+microlens displacements, and 10--50 form error realizations.  Tasks are
+distributed to a thread pool (for HG~2D, since \texttt{numpy.linalg.eig}
+releases the GIL on macOS Accelerate) or a process pool (for other solvers).
+Within each task, the $\BW$ basis and S1 operator are computed once, and the
+form error loop reuses them for each realization.
+
+
+%% ============================================================
+\section{Summary of Design Decisions}
+\label{sec:design}
+%% ============================================================
+
+\begin{enumerate}
+  \item \textbf{HG basis over LG:}  The LG basis is more efficient for
+    symmetric cavities but cannot handle 2D form errors, beam displacement,
+    or asymmetric apertures.  The HG basis is general-purpose at the cost of
+    a larger matrix ($N_\mathrm{max}^2$ modes).
+
+  \item \textbf{Combined clip+aberration projection:}  Projecting the product
+    $f(x,y) = \exp(ikW)\cdot\mathbf{1}_{r\leq a}$ in one step avoids the
+    identity-resolution error that arises from projecting clip and aberration
+    separately in a truncated basis.
+
+  \item \textbf{Multi-screen Seidel decomposition:}  Mixed position--angle
+    aberrations cannot be applied as a single phase screen without breaking
+    unitarity.  Decomposing into pure-position quartic screens at carefully
+    chosen Gouy planes preserves unitarity and correctly captures the
+    angle-dependent physics.
+
+  \item \textbf{Exact unitary screens:}  The phase screens
+    $\exp(ik\,a\,r^4)$ are computed via eigendecomposition of the $r^4$
+    operator rather than Taylor expansion ($\mathbf{1} + ik\,a\,r^4$), which
+    would give $|\eig|>1$ and diverge under iteration.
+
+  \item \textbf{Flipped asphere in telescope mode:}  Placing the asphere
+    in the catseye arm (S2 facing~M1) means the round trip decomposes
+    cleanly into $\MRT = \mathbf{M}_\mathrm{tele,RT}\,\mathbf{M}_\mathrm{catseye}$
+    with the asphere appearing only in $\mathbf{M}_\mathrm{catseye}$.
+    This eliminates the need to remap beam parameters to an S2 reference
+    plane, greatly simplifying the geometry computation.
+
+  \item \textbf{Detuned micro catseye ($\beta < 1$):}  At $\beta = 1$
+    the microlens--M2 system is a perfect retroreflector, making the cavity
+    degenerate ($\half\tr(\MRT) = \pm 1$ for all~$\varepsilon$).
+    Setting $\beta < 1$ breaks this degeneracy and creates a well-defined
+    stability region centered at $\varepsilon = 0$.
+
+  \item \textbf{Local ABCD iteration:}  When the beam is displaced on an
+    asphere, the paraxial parameters (beam size, stability boundaries) must
+    reflect the local curvature at the displaced position, not the on-axis
+    values.  The self-consistent iteration converges rapidly (1--2 steps).
+
+  \item \textbf{Vectorized ray tracing:}  Eliminating the Python
+    \texttt{for} loop over $(y,\theta)$ grid points via NumPy array
+    operations gave a $110\times$ speedup on the cross-term computation.
+
+  \item \textbf{Full eigendecomposition over iterative methods:}  Power
+    iteration requires $\sim$8{,}000 iterations for this problem due to the
+    tiny eigenvalue gap in high-finesse cavities.  Direct LAPACK
+    eigendecomposition is faster despite computing all eigenvalues.
+
+  \item \textbf{$N_\mathrm{max} = 14$ default:}  Balances sub-percent
+    accuracy against $3\times$ speed improvement over $N_\mathrm{max}=20$.
+    Higher-order modes ($n_x + n_y > 14$) have negligible round-trip survival
+    probability in the diffraction-limited cavity.
+
+  \item \textbf{Exact catseye with ABCD paraxial quadratic subtraction:}
+    The FrFT model's half-trip aberration $W(r)$ contains a defocus
+    residual at $\varepsilon \neq 0$ that is incorrectly applied as a
+    position-space phase screen.  The exact catseye operator avoids this
+    by tracing the full round trip and subtracting only the paraxial
+    quadratic~$c_2\,r^2$ (computed analytically from the catseye half-trip
+    ABCD matrix via $c_2 = A_\mathrm{half}\,C_\mathrm{half}$), preserving
+    the $\varepsilon$-dependent higher-order terms (position-dependent
+    defocus) while removing the paraxial component that belongs in the
+    Gouy rotation.  This is essential for quantitative accuracy in simple
+    catseye mode.
+
+  \item \textbf{Vector Weyl for coating-limited cavities:}  When AR
+    coatings are the dominant loss mechanism (as for IBS-coated aspheres
+    in telescope mode), the scalar operators overestimate finesse by
+    orders of magnitude because they treat the coating as ideal.  The
+    Vector Weyl operator includes the full polarisation-dependent coating
+    transmission via transfer-matrix Jones matrices, doubling the state
+    space to $2N_\mathrm{max}^2$ modes.  This predicts
+    $F_\mathrm{peak} \approx 300$ (IBS) or $\approx 400$ (ALD) where the
+    scalar Weyl predicts $F \approx 500$.
+\end{enumerate}
+
+%% ============================================================
+\appendix
+\section{End-to-End Derivation of the Exact + Weyl Operator}
+\label{app:derivation}
+%% ============================================================
+
+This appendix derives the catseye operator
+$\mathbf{C}_\mathrm{Weyl} = \mathbf{C}_\mathrm{exact}\,
+\exp(ik\,\hat{W}_\mathrm{cross})$
+as a controlled approximation to the exact semiclassical integral,
+catalogues every approximation, and shows where commutator corrections
+enter.
+
+Throughout, we use the optical commutation parameter
+$\hbar = \lambda/(2\pi)$, so that $[\hat{y},\hat{\theta}] = i\hbar$
+and $k\hbar = 1$.
+
+\subsection{The exact semiclassical integral}
+\label{app:target-integral}
+
+The catseye operator~$\hat{C}$ maps a field at the S1 reference plane
+through a round trip (S1~$\to$~lens~$\to$~M2~$\to$~lens~$\to$~S1).
+Its matrix elements in the HG basis are
+\begin{equation}
+  C_{nm} = \iint \Psi_n(y')\;K_\mathrm{RT}(y',y)\;\Psi_m(y)\;\dd y\;\dd y',
+  \label{eq:C-target}
+\end{equation}
+where $K_\mathrm{RT}$ is the round-trip Huygens kernel, obtained by
+composing forward and backward half-trip propagators at the M2 mirror
+plane (\cref{eq:vv-composition}):
+\begin{equation}
+  K_\mathrm{RT}(y',y)
+  = \int K_\mathrm{bwd}(y',y_\mathrm{M2})\;
+    K_\mathrm{fwd}(y_\mathrm{M2},y)\;\dd y_\mathrm{M2}.
+\end{equation}
+In the semiclassical limit (Fresnel number
+$N_F = w_{S1}^2/(\lambda\,d_\mathrm{short}) \sim 5000 \gg 1$), each
+half-trip kernel takes the Van Vleck form~\eqref{eq:vv-kernel}.
+
+\paragraph{Change of variables.}
+For each input position~$y$ at S1, a ray at angle~$\theta$ reaches M2
+at position $y_\mathrm{M2}(y,\theta)$, reflects, and returns to S1 at
+output position $y'(y,\theta)$ with accumulated path length
+$\OPL(y,\theta)$.  Changing the M2 integration variable from
+$y_\mathrm{M2}$ to~$\theta$ and using the semiclassical
+$\delta$-function correspondence
+$K(y',y) \to A\,e^{ik\,\OPL}\,\delta(y' - y'(y,\theta))$
+(valid at $N_F \gg 1$) collapses the $y'$ integral, giving the
+\textbf{target integral}:
+\begin{equation}
+  \boxed{%
+  C_{nm}
+  = \int\!\dd y \int\!\dd\theta\;
+    \Psi_n\!\bigl(y'(y,\theta)\bigr)\;
+    \mathcal{A}(y,\theta)\;
+    e^{ik\,\OPL(y,\theta)}\;
+    \Psi_m(y),}
+  \label{eq:target}
+\end{equation}
+where the amplitude factor
+$\mathcal{A}(y,\theta) = |\partial y_\mathrm{M2}/\partial\theta|\,
+\sqrt{J_\mathrm{fwd}\,J_\mathrm{bwd}/(i\lambda)^2}$
+contains the Van Vleck determinants, the Jacobian of the change of
+variables, and the aperture clips at both S1 passes.  For on-axis
+operation (flat M2), the integrand is even in~$\theta$.
+
+\Cref{eq:target} is the integral we wish to evaluate.  Doing so
+directly is impractical because the $\theta$-integrand oscillates
+rapidly: the round-trip phase contains a quadratic chirp
+$\OPL \sim -B_\mathrm{cat}\,\theta^2/2$ (from the catseye ABCD $B$
+element, $B_\mathrm{cat} \approx \SI{17.6}{mm}$) that swings through
+$k B_\mathrm{cat}\,\theta_0^2/2 \approx 4$ radians per mode-width in
+angle, while the output position shifts as
+$y' \approx y'(y,0) + B_\mathrm{cat}\,\theta$---a Fresnel propagation
+kernel.  As discussed in \cref{sec:architecture}, the chirp and the
+position shift are \emph{the same physics} (both from $B_\mathrm{cat}$),
+and attempts to evaluate the $\theta$-integral mode-by-mode fail due
+to chirp--mode coupling.
+
+The exact + Weyl approach avoids the $\theta$-integral entirely.  The
+key observation is that the $\theta$-dependence of the integrand splits
+into a \emph{large paraxial part} (the Fresnel chirp, already captured
+by the Gouy rotation in the FrFTs) and a \emph{tiny aberration
+correction} ($\sim\!5 \times 10^{-5}$~rad).  By evaluating the
+position-dependent physics exactly at $\theta = 0$ and treating the
+angle-dependent aberration in mode space (Weyl quantization), we avoid
+the oscillatory integral while losing nothing above the polynomial
+truncation order.
+
+\subsection{Decomposition of the integrand}
+\label{app:decomposition}
+
+We decompose the OPL in \cref{eq:target} into three pieces:
+\begin{equation}
+  \OPL(y,\theta) = \OPL_\mathrm{parax}(y,\theta)
+    + W_y(y) + W_\mathrm{cross}(y,\theta),
+  \label{eq:opl-decomp}
+\end{equation}
+where:
+\begin{itemize}
+  \item $\OPL_\mathrm{parax} = \OPL_0 + c_{10}\,y + c_{01}\,\theta
+    + c_{20}\,y^2 + c_{11}\,y\theta + c_{02}\,\theta^2$ collects all
+    terms through second order.  These are captured exactly by the ABCD
+    round-trip matrix (the Gouy phases in the FrFTs and the eigenmode
+    definition~$q_{S1}$).
+  \item $W_y(y) \equiv \OPL(y,0) - \OPL_\mathrm{parax}(y,0)
+    = c_{40}\,y^4 + c_{60}\,y^6 + \cdots$ is the position-only
+    aberration (spherical aberration to all orders), obtained from
+    the $\theta=0$ ray trace.
+  \item $W_\mathrm{cross}(y,\theta) \equiv \OPL - \OPL_\mathrm{parax} - W_y$
+    contains all angle-dependent aberration terms with $\theta$-power
+    $\geq 2$: $c_{22}\,y^2\theta^2 + c_{04}\,\theta^4 +
+    c_{42}\,y^4\theta^2 + c_{24}\,y^2\theta^4 + c_{06}\,\theta^6
+    + \cdots$
+\end{itemize}
+The output position decomposes similarly:
+\begin{equation}
+  y'(y,\theta) = \underbrace{A_\mathrm{RT}\,y + B_\mathrm{RT}\,\theta}%
+    _{\text{ABCD (paraxial)}}
+  + \underbrace{\Delta y'_\mathrm{NP}(y)}_{\text{nonlinear remapping}}
+  + \underbrace{\Delta y'_\theta(y,\theta)}_{\theta\text{-dependent shift}},
+  \label{eq:y-decomp}
+\end{equation}
+where $\Delta y'_\mathrm{NP}(y) = y'(y,0) - A_\mathrm{RT}\,y$ is the
+nonlinear (non-paraxial) coordinate remapping at $\theta=0$, and
+$\Delta y'_\theta$ collects the $\theta$-dependent correction.  For the
+AFL12-18 asphere at $\varepsilon = \SI{5}{\micro m}$:
+$|\Delta y'_\mathrm{NP}| \sim \SI{47}{\micro m}$ at $r = w_{S1}$,
+while $|\Delta y'_\theta| \sim \SI{0.1}{nm}$ at
+$\theta = \theta_0 \equiv \lambda/(\pi w_{S1})$---six orders of
+magnitude smaller.
+
+Using these decompositions, we now approximate the target
+integral~\eqref{eq:target} in three steps: (1)~evaluate the
+$\theta = 0$ position physics exactly, giving~$\mathbf{C}_\mathrm{exact}$;
+(2)~capture the paraxial $\theta$-dependence via the Gouy rotation
+(FrFTs); and (3)~correct for the small angle-dependent aberration
+$W_\mathrm{cross}$ via a Weyl-quantized phase operator.
+
+\subsection{Step 1: The exact catseye operator}
+\label{app:exact-op}
+
+The exact operator captures \emph{all} $\theta=0$ physics.  Its matrix
+elements in the HG basis are (\cref{eq:C-exact})
+\begin{equation}
+  [\mathbf{C}_\mathrm{exact}]_{nm}
+  = \sum_j w_j\;\Psi_n(y'_j)\;\sqrt{J_j}\;
+    \mathbf{1}_{r_j \leq a}\,\mathbf{1}_{r'_j \leq a}\;
+    e^{ik\,W_y(r_j)}\;\Psi_m(y_j),
+\end{equation}
+where $y'_j = y'(y_j, 0)$ is the ray-traced output at $\theta=0$,
+$J_j$ is the 2D Jacobian, and we have subtracted the paraxial
+quadratic via \cref{eq:opl-aberr} so that the phase is the
+\emph{aberration-only} OPL $W_y(r)$.
+
+This captures:
+\begin{enumerate}
+  \item[P1.] Position-dependent OPL to all orders in~$r$ (spherical
+    aberration $c_{40}\,r^4$, $c_{60}\,r^6$, \ldots).
+  \item[P2.] Nonlinear coordinate remapping
+    $y \to y'(y,0) = -y + \Delta y'_\mathrm{NP}(y)$.
+  \item[P3.] The 2D Jacobian
+    $\sqrt{|r'/r|\,|\dd r'/\dd r|}$ (beam compression from the lens).
+  \item[P4.] Aperture clipping at both S1 passes.
+  \item[P5.] The catseye Gouy phase~$\pi$, embedded in the sign flip
+    $r' \approx -r$ (giving $(-1)^{n_x+n_y}$).
+\end{enumerate}
+
+It misses all $\theta$-dependent effects:
+\begin{enumerate}
+  \item[M1.] Angle-dependent OPL: $W_\mathrm{cross}(y,\theta)$.
+  \item[M2.] $\theta$-dependent coordinate shift
+    $\Delta y'_\theta(y,\theta)$.
+  \item[M3.] $\theta$-dependent Jacobian variation.
+  \item[M4.] $\theta$-dependent aperture effects (angle-dependent
+    vignetting).
+\end{enumerate}
+
+\paragraph{Scale of the missing terms.}
+For an HG eigenmode, the angular content is concentrated at
+$|\theta| \lesssim \theta_0 = \lambda/(\pi w_{S1})$.  At this
+scale:
+\begin{itemize}
+  \item M1 (angle OPL): $k\,c_{22}\,w^2\,\theta_0^2
+    \sim 5 \times 10^{-5}$~rad.
+  \item M2 (coordinate shift): $|\Delta y'_\theta|
+    \sim \SI{0.1}{nm} \ll w_{S1}$ (six orders below the remapping).
+  \item M3 (Jacobian): $(\partial^2 J/\partial\theta^2)\,\theta_0^2 / J
+    \sim 10^{-8}$ (from the $\theta$-dependence of the lens focal length).
+  \item M4 (vignetting): $(\partial a_\mathrm{eff}/\partial\theta)\,
+    \theta_0 / a \sim 10^{-4}$ (paraxial beam has negligible
+    angle-dependent clipping).
+\end{itemize}
+Effects M2--M4 are negligible.  Effect M1 is a
+$\sim\!5 \times 10^{-5}$~rad phase correction---small, but it
+accumulates over $\sim\!10^4$ round trips to give $\sim\!2\%$ finesse
+correction.  This is what the Weyl operator captures.
+
+\subsection{Step 2: The Weyl angle-dependent correction}
+\label{app:weyl-correction}
+
+The cross-term wavefront $W_\mathrm{cross}(y,\theta)$
+(\cref{eq:W-cross}) is computed by:
+\begin{enumerate}
+  \item Ray-tracing the catseye half-trip $\OPL_\mathrm{half}(y,\theta)$
+    on a 2D grid $(y_j, \theta_k)$, exploiting M2 symmetry:
+    $\OPL_\mathrm{cat}(y,\theta) = \OPL_\mathrm{half}(y,\theta)
+    + \OPL_\mathrm{half}(y,-\theta)$.
+  \item Subtracting the paraxial quadratic (numerical second derivatives
+    at the grid center) and the position-only part
+    $\OPL_\mathrm{cat}(y,0) - \OPL_\mathrm{parax}(y,0)$.
+  \item Fitting the residual to even-even monomials
+    $\{y^m\theta^n : m+n \leq D,\; m,n\;\mathrm{even},\; n \geq 2\}$
+    with $D = 6$ (degree-6 truncation), yielding coefficients $c_{22}$,
+    $c_{04}$, $c_{42}$, $c_{24}$, $c_{06}$.
+\end{enumerate}
+
+Each monomial $c_{mn}\,y^m\theta^n$ is promoted to a Hermitian operator
+in the HG basis via Weyl (symmetric) ordering.  For terms with $m,n$
+both even, the Weyl-ordered operator $\half(\hat{y}^m\hat{\theta}^n
++ \hat{\theta}^n\hat{y}^m)$ differs from the normal-ordered form by
+commutator corrections proportional to~$\hbar^2$.  The Hermitianised
+Hamiltonian $\hat{W}_\mathrm{cross} = \half(\hat{W} + \hat{W}^\dagger)$
+generates the unitary correction
+\begin{equation}
+  \hat{U}_\mathrm{cross}
+  = \exp(ik\,\hat{W}_\mathrm{cross}).
+\end{equation}
+
+\paragraph{Approximation 1 (polynomial truncation).}
+Degree-8 and higher monomials are omitted.  This is the
+\textbf{dominant error source}, responsible for the
+$\sim\!2\%$ residual finesse error (see \cref{sec:seidel-coverage}).
+It can be reduced by increasing~$D$.
+
+\paragraph{Approximation 2 (Weyl ordering ambiguity).}
+Quantizing $y^m\theta^n$ is ambiguous when
+$[\hat{y},\hat{\theta}] = i\hbar \neq 0$.  Different orderings
+(normal, antinormal, Weyl) differ by terms of order~$\hbar^2$.  For the
+dominant cross term $c_{22}\,y^2\theta^2$:
+\begin{equation}
+  \hat{y}^2\hat{\theta}^2
+  - \widehat{y^2\theta^2}_\mathrm{W}
+  = -\half\hbar^2\,\hat{I}
+  + i\hbar\,\hat{y}\hat{\theta}
+  + \text{h.c.},
+  \label{eq:ordering-diff}
+\end{equation}
+where $\hat{I}$ is the identity.  The diagonal correction
+$\hbar^2\,c_{22} \approx 1.5 \times 10^{-9}$~mm (a global phase)
+is negligible, but the off-diagonal corrections have relative magnitude
+$\hbar^2/(w^2\theta_0^2) = 1/(2\bar{n}+1)$, which is 100\% for the
+fundamental mode.  The Weyl ordering is the unique prescription that
+gives the correct semiclassical correspondence (Weyl symbol = classical
+Hamiltonian), and must be used rather than, say, normal ordering.  This
+is not an approximation per se, but the ordering \emph{choice matters}
+at low mode numbers.
+
+\subsection{Step 3: Composition and operator ordering}
+\label{app:ordering}
+
+The total operator is (\cref{eq:C-weyl})
+\begin{equation}
+  \mathbf{C}_\mathrm{Weyl}
+  = \mathbf{C}_\mathrm{exact}\;\hat{U}_\mathrm{cross},
+  \label{eq:C-composite}
+\end{equation}
+meaning $\hat{U}_\mathrm{cross}$ acts on the input field \emph{first},
+then $\mathbf{C}_\mathrm{exact}$ applies the position-dependent
+ray-trace physics.  An equally valid choice would be
+$\hat{U}_\mathrm{cross}\,\mathbf{C}_\mathrm{exact}$ (correction
+after ray trace).  The two orderings differ by
+\begin{equation}
+  \mathbf{C}_\mathrm{exact}\,\hat{U}_\mathrm{cross}
+  - \hat{U}_\mathrm{cross}\,\mathbf{C}_\mathrm{exact}
+  = ik\,[\mathbf{C}_\mathrm{exact},\;\hat{W}_\mathrm{cross}]
+  + O(W_\mathrm{cross}^2).
+  \label{eq:ordering-error}
+\end{equation}
+
+\paragraph{Parity argument.}
+For on-axis operation, $\mathbf{C}_\mathrm{exact}$ is approximately
+the parity operator:
+$\mathbf{C}_\mathrm{exact} \approx \hat{\Pi}\,\hat{D}$,
+where $\hat{\Pi}: y \to -y$ and $\hat{D}$ is approximately diagonal
+(the aberration phase and Jacobian corrections to the exact
+retroreflection).  Under parity,
+$\hat{\Pi}\,\hat{y}\,\hat{\Pi}^{-1} = -\hat{y}$ and
+$\hat{\Pi}\,\hat{\theta}\,\hat{\Pi}^{-1} = -\hat{\theta}$.
+Every on-axis cross term ($c_{22}\,y^2\theta^2$,
+$c_{04}\,\theta^4$, \ldots) has even powers of both~$y$ and~$\theta$,
+so $\hat{\Pi}\,\hat{W}_\mathrm{cross}\,\hat{\Pi}^{-1}
+= \hat{W}_\mathrm{cross}$ and therefore
+\begin{equation}
+  [\hat{\Pi},\;\hat{W}_\mathrm{cross}] = 0.
+\end{equation}
+The residual commutator
+$[\hat{D},\;\hat{W}_\mathrm{cross}]$ is nonzero only because
+$\hat{D}$ has off-diagonal elements from the nonlinear coordinate
+remapping.  These off-diagonal elements have magnitude
+$\sim\Delta r/w_{S1} \sim 2\%$, so the ordering error in
+\cref{eq:ordering-error} is of order
+\begin{equation}
+  \frac{\Delta r}{w_{S1}} \times k\,W_\mathrm{cross}
+  \sim 0.02 \times 5 \times 10^{-5}
+  = 10^{-6}\;\text{rad}.
+\end{equation}
+
+\paragraph{Approximation 3 (operator ordering).}
+The commutator $[\mathbf{C}_\mathrm{exact},\hat{W}_\mathrm{cross}]$
+is neglected.  Error: $\lesssim 10^{-6}$~rad, far below all other
+sources.
+
+\subsection{Where commutator corrections appear}
+\label{app:commutator}
+
+Although the ordering of $\mathbf{C}_\mathrm{exact}$ and
+$\hat{U}_\mathrm{cross}$ is irrelevant (\S\ref{app:ordering}), the
+\emph{internal} commutator structure of $\hat{U}_\mathrm{cross}$
+encodes physical mode-coupling channels.  The commutator of
+$\hat{W}_\mathrm{cross}$ with position gives the position shift
+generated by the angle-dependent aberration:
+\begin{align}
+  [ik\,\hat{W}_\mathrm{cross},\;\hat{y}]
+  &= ik\,c_{22}\,[\hat{y}^2\hat{\theta}^2,\;\hat{y}]
+    + ik\,c_{04}\,\underbrace{[\hat{\theta}^4,\;\hat{y}]}_{%
+      = -4i\hbar\,\hat{\theta}^3}
+    + \cdots
+  \notag\\
+  &= -2\,c_{22}\,\hat{y}^2\hat{\theta}
+    - 4\,c_{04}\,\hat{\theta}^3 + \cdots,
+  \label{eq:commutator-shift}
+\end{align}
+where we used $[\hat{\theta}^2,\hat{y}] = -2i\hbar\,\hat{\theta}$,
+$[\hat{y}^2,\hat{y}] = 0$, and $k\hbar = 1$.  The first term
+($c_{22}\,\hat{y}^2\hat{\theta}$) is the \textbf{field curvature}
+coordinate shift: a position-dependent angular kick that displaces
+the beam transversely.  The second term
+($c_{04}\,\hat{\theta}^3$) is a pure-angle correction (coma-like)
+that also shifts position.
+
+\paragraph{Mean shift on eigenmodes.}
+For any HG eigenmode $|n_x,n_y\rangle$,
+$\langle\hat{\theta}\rangle = 0$ by the parity of the Gaussian, so
+\begin{equation}
+  \langle\delta y\rangle
+  = \langle n |\,[ik\hat{W},\hat{y}]\,|n\rangle = 0.
+\end{equation}
+The Weyl correction produces \textbf{zero mean position shift} on
+any eigenmode.
+
+\paragraph{Off-diagonal (mode-coupling) shift.}
+The $c_{22}$ term couples $\Delta n = \pm 1, \pm 3$ modes through
+$\hat{y}^2\hat{\theta}$.  Using the ladder-operator representation
+$\hat{y} = (w/\sqrt{2})(\hat{a}+\hat{a}^\dagger)$,
+$\hat{\theta} = (i\theta_0/\sqrt{2})(\hat{a}^\dagger - \hat{a})$,
+the characteristic scale of the $\Delta n = \pm 1$ matrix element is
+\begin{equation}
+  2\,|c_{22}|\,w^2\,\theta_0\,\sqrt{n}
+  \;\approx\; \SI{0.1}{\micro m}\,\sqrt{n}
+  \quad (n \sim N_\mathrm{max}/2).
+  \label{eq:shift-scale}
+\end{equation}
+This is the position-space \emph{matrix element} of the shift
+operator between adjacent modes, not a rigid translation of the beam.
+
+\paragraph{Key point.}
+This commutator correction is \textbf{not a separate term to add}.
+It is already fully contained in the matrix exponential
+$\hat{U}_\mathrm{cross} = \exp(ik\hat{W}_\mathrm{cross})$, which
+generates all powers of $[ik\hat{W},\;\cdot\;]$ automatically via the
+Baker--Campbell--Hausdorff expansion:
+\begin{equation}
+  \hat{U}^\dagger\,\hat{y}\,\hat{U}
+  = \hat{y} + [ik\hat{W},\hat{y}]
+    + \half[ik\hat{W},[ik\hat{W},\hat{y}]] + \cdots
+\end{equation}
+The first-order commutator~\eqref{eq:commutator-shift} identifies
+the physical coupling channel (field curvature, coma); the matrix
+exponential resums it to all orders.  The explicit derivation above
+simply shows that the mode coupling generated by $\exp(ik\hat{W})$
+is interpretable as a combination of phase correction \emph{and}
+coordinate shift, unified in a single unitary operator.
+
+\subsection{Error budget}
+\label{app:error-budget}
+
+\Cref{tab:errors} collects all approximations for the AFL12-18
+asphere at $\varepsilon = \SI{5}{\micro m}$, $L = \SI{10}{mm}$,
+$N_\mathrm{max} = 14$.
+
+\begin{table}[H]
+\centering
+\caption{Error budget for the exact + Weyl catseye operator.}
+\label{tab:errors}
+\begin{tabular}{@{}clll@{}}
+\toprule
+\# & Approximation & Error scale & Status \\
+\midrule
+1 & Polynomial degree $\leq 6$ &
+    degree-8 residual $\sim 10^{-6}$~mm &
+    \textbf{Dominant} ($\sim\!2\%$ finesse) \\
+2 & Weyl ordering choice &
+    $\hbar^2/(w^2\theta_0^2) \sim 1/(2\bar{n}{+}1)$ &
+    Correct choice; alternatives err \\
+3 & Operator ordering &
+    $(\Delta r/w)\!\times\! k W_\mathrm{cross} \sim 10^{-6}$~rad &
+    Negligible by parity \\
+4 & $\theta$-dependent Jacobian &
+    $(\partial^2 J/\partial\theta^2)\,\theta_0^2/J \sim 10^{-8}$ &
+    Negligible \\
+5 & $\theta$-dependent vignetting &
+    $(\partial a/\partial\theta)\,\theta_0/a \sim 10^{-4}$ &
+    Negligible \\
+6 & $N_\mathrm{max}$ truncation &
+    mode-dependent &
+    $< 1\%$ for $N_\mathrm{max} \geq 14$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The dominant error (row~1) can be reduced systematically by increasing
+the polynomial degree~$D$ in the cross-term fit.  All other
+approximations are at least four orders of magnitude below the
+aberration phase itself ($\sim 0.05$~rad at $r = w_{S1}$), confirming
+that the exact + Weyl architecture captures the essential physics with
+controlled, identifiable errors.
+
+\end{document}

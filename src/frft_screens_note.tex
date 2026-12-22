@@ -1,0 +1,752 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\newcommand{\OPL}{\mathrm{OPL}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\Tr}{\operatorname{Tr}}
+
+\title{Multi-Screen FrFT Decomposition of\\Angle-Dependent Seidel Aberrations}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Problem statement}
+
+We model a catseye cavity as
+\[
+  \text{M1}
+  \;\xrightarrow{d_1}\;
+  \underbrace{\text{S1}\;\xrightarrow{\text{glass}}\;\text{S2}}_{\text{aspheric lens}}
+  \;\xrightarrow{d_2}\;
+  \text{M2}
+\]
+where S1 is an aspheric surface and M2 is a flat mirror at distance
+$d_2 = \mathrm{BFD} + \epsilon$ from the lens back focal plane.
+
+The round-trip operator in the Hermite-Gaussian (HG) basis has the form
+\begin{equation}\label{eq:roundtrip}
+  \hat{M}_{\mathrm{RT}}
+  = \hat{F}_4 \;\hat{S}_1\; \hat{C}\; \hat{S}_1\; \hat{F}_1,
+\end{equation}
+where $\hat{F}_1, \hat{F}_4$ are fractional Fourier transforms (FrFTs) for the
+M1$\to$S1 and S1$\to$M1 propagation legs, $\hat{S}_1$ is the combined
+aperture-clipping and aberration phase screen at the S1 surface, and
+$\hat{C}$ is the catseye half (S1$\to$M2$\to$S1).
+
+In the HG basis $\{\psi_{n_x}(x)\psi_{n_y}(y)\}$ with flat index
+$k = n_x N + n_y$, a pure FrFT of Gouy phase $\alpha$ is diagonal:
+\begin{equation}\label{eq:frft-diag}
+  \hat{F}(\alpha)_{kk'} = e^{-i(n_x+n_y+1)\alpha}\;\delta_{kk'}.
+\end{equation}
+The S1 operator is dense (due to the circular hard-edge aperture) but
+depends only on transverse position.  If the catseye half could also be
+represented as a single diagonal FrFT, the full round trip would be
+computationally efficient.
+
+\medskip
+\textbf{The difficulty:}  The aspheric lens introduces aberrations that
+depend on \emph{both} the ray's transverse position $y$ at S1 and its
+angle~$\theta$ (slope $dy/dz$).  Writing the total wavefront aberration
+(beyond paraxial) as $W(y,\theta)$, we can separate it into
+\begin{equation}\label{eq:Wsplit}
+  W(y,\theta) = \underbrace{W(y,0)}_{\text{position-only}}
+  + \underbrace{W_\times(y,\theta)}_{\text{cross terms}},
+\end{equation}
+where $W_\times(y,\theta) \equiv W(y,\theta) - W(y,0)$ vanishes at
+$\theta=0$.
+
+The position-only part $W(y,0)$ is already captured by the S1 screen.
+The cross terms $W_\times$ include aberrations like coma ($y^3\theta$),
+astigmatism ($y^2\theta^2$), and field-dependent terms ($y\theta^3$,
+$\theta^4$) that \emph{cannot} be represented as a phase screen at
+any single plane---they are operators in the mixed position--momentum
+space of the beam.
+
+\medskip
+\textbf{The solution:}  Decompose $W_\times$ into a sequence of thin
+quartic phase screens $\exp(ia_k r^4)$ interleaved with FrFTs.  Each
+FrFT rotates the Wigner function in phase space, mapping angle into
+position at intermediate planes.  A pure position-dependent screen at a
+plane where $\theta$ has been rotated into $y$ can approximate the
+angle-dependent aberration.
+
+\section{Step 1: Ray tracing to build $W(y,\theta)$}
+
+\subsection{What rays are traced}
+
+We trace meridional rays through a single \textbf{half-trip}:
+S1 reference plane $\to$ aspheric surface S1 $\to$ glass $\to$ S2
+$\to$ air gap $\to$ M2.  Each ray is parameterized by its
+height~$y$ and slope~$\theta = dy/dz$ at the S1 reference plane
+(i.e.\ a plane tangent to the S1 vertex).
+
+For each ray, we compute the total optical path length
+$\OPL(y,\theta)$ from S1 to~M2, accumulating
+\[
+  \OPL = \underbrace{L_{\text{air,pre}}}_{\text{S1 plane}\to\text{S1 surf.}}
+       + \underbrace{n_g \cdot L_{\text{glass}}}_{\text{S1 surf.}\to\text{S2 surf.}}
+       + \underbrace{L_{\text{air,post}}}_{\text{S2 surf.}\to\text{M2}},
+\]
+where $L_{\text{air,pre}} = z_{\mathrm{int}}/\cos\theta_{\mathrm{ray}}$
+is the geometric path from the reference plane to the surface
+intersection, $n_g L_{\text{glass}}$ is the optical path inside the
+glass, and $L_{\text{air,post}}$ is the air path from S2 to M2.
+
+The surface intersection at each aspheric surface is found by Newton
+iteration.  Refraction uses the full vector Snell's law (not the
+paraxial approximation).
+
+\subsection{Grid layout}
+
+We evaluate $\OPL(y,\theta)$ on a 2D grid, typically $101 \times 51$
+points:
+\begin{align}
+  y &\in [\delta_{S1} - 3w_{S1},\;\delta_{S1} + 3w_{S1}], \\
+  \theta &\in [\theta_{S1} - 3\theta_0,\;\theta_{S1} + 3\theta_0],
+\end{align}
+where $w_{S1}$ is the eigenmode beam waist at S1,
+$\theta_0 = \lambda/(\pi w_{S1})$ is the beam divergence, and
+$(\delta_{S1}, \theta_{S1})$ is the displaced cavity axis (nonzero when
+M2 is tilted).  The grid extends to $\pm 3$ beam widths and $\pm 3$
+divergence angles to capture the full Gaussian mode profile.
+
+\subsection{Forming the catseye round-trip OPL}
+
+On a flat, untilted M2, the catseye half-trip maps
+$(y,\theta)\to(y,-\theta)$ (retroreflection).  So the catseye
+round-trip OPL is
+\begin{equation}\label{eq:OPLcat-onaxis}
+  \OPL_{\mathrm{cat}}(y,\theta) = \OPL(y,\theta) + \OPL(y,-\theta).
+\end{equation}
+This is even in $\theta$.
+
+For a tilted M2 with tilt angle $\beta$, the backward half-trip starts at
+$(y + 2B\beta,\; -({\theta - 2A\beta}))$, where $A,B$ are elements of
+the forward ABCD matrix S1$\to$M2.  Then
+\begin{equation}\label{eq:OPLcat-offaxis}
+  \OPL_{\mathrm{cat}}(y,\theta) = \OPL(y,\theta) + \OPL\!\bigl(y + 2B\beta,\;
+  -(\theta - 2A\beta)\bigr),
+\end{equation}
+which breaks the $\theta\to-\theta$ symmetry.
+
+
+\section{Step 2: Extracting Seidel coefficients}
+
+\subsection{Removing the paraxial part}
+
+From $\OPL_{\mathrm{cat}}(y,\theta)$ on the grid, we subtract the
+paraxial (constant + linear + quadratic) content by finite differences
+at the grid center $(y_0, \theta_0)$:
+\begin{equation}
+  \OPL_{\mathrm{parax}} = a_{00} + a_{10}\,y + a_{01}\,\theta
+  + a_{20}\,y^2 + a_{11}\,y\theta + a_{02}\,\theta^2.
+\end{equation}
+The coefficients are computed numerically ($a_{20} =
+\frac{1}{2}\partial^2\OPL/\partial y^2$ at the center, etc.).  The
+residual
+\[
+  W_{\mathrm{cat}}(y,\theta) = \OPL_{\mathrm{cat}} - \OPL_{\mathrm{parax}}
+\]
+starts at degree~3 and represents the non-paraxial wavefront error of
+the catseye half.
+
+\subsection{Isolating cross terms}
+
+We then subtract the position-only part:
+\[
+  W_\times(y,\theta) = W_{\mathrm{cat}}(y,\theta) - W_{\mathrm{cat}}(y,0).
+\]
+By construction, $W_\times(y,0) = 0$ for all $y$, so this contains
+only terms with at least one power of~$\theta$.  The pure
+$y^4$ spherical aberration is already captured by the S1 screen and is
+removed here.
+
+\subsection{Polynomial fit}
+
+We fit $W_\times(y,\theta)$ to a polynomial basis up to total
+degree~$D$ (typically $D=4$ or 6).  In the on-axis case
+($\beta = 0$), the catseye OPL is even in both $y$ and $\theta$, so
+only even--even terms survive:
+\begin{equation}\label{eq:cross-onaxis}
+  W_\times(y,\theta) \approx c_{22}\,y^2\theta^2 + c_{04}\,\theta^4
+  \quad\text{(on-axis)}.
+\end{equation}
+In the off-axis case, we decompose $W_\times$ into $\theta$-symmetric
+and $\theta$-antisymmetric parts and fit them independently to avoid
+coefficient trading:
+\begin{equation}\label{eq:cross-offaxis}
+  W_\times(y,\theta) \approx
+  c_{22}\,y^2\theta^2 + c_{04}\,\theta^4
+  + c_{31}\,y^3\theta + c_{13}\,y\theta^3
+  \quad\text{(off-axis)}.
+\end{equation}
+The fit is a linear least-squares solve on the flattened grid.
+
+\medskip
+\textbf{Physical interpretation.}  In the Seidel language:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Coefficient & Monomial & Aberration \\
+\midrule
+$c_{22}$ & $y^2\theta^2$ & astigmatism + field curvature \\
+$c_{04}$ & $\theta^4$ & angle-dependent spherical \\
+$c_{31}$ & $y^3\theta$ & coma \\
+$c_{13}$ & $y\theta^3$ & distortion \\
+\bottomrule
+\end{tabular}
+\end{center}
+These are the standard Seidel aberrations, but parameterized in
+$(y,\theta)$ at S1 rather than in the usual $(h,\bar{h})$ chief/marginal
+ray convention.  The mapping is natural for this problem because the HG
+modes are expressed at S1.
+
+
+\section{Step 3: Mapping Seidel coefficients to phase screens}
+
+\subsection{Key identity: FrFT rotates phase space}
+
+A FrFT of Gouy angle~$\alpha$ acts on the Wigner function as a rotation
+by angle $\alpha$ in the $(y,\theta)$ phase space.  Equivalently, at
+a plane reached by FrFT angle $\alpha$ from S1, a ray that started at
+$(y,\theta)$ at S1 has transverse position
+\begin{equation}\label{eq:rot}
+  y_k = \cos\alpha_k \cdot y + s\sin\alpha_k \cdot \theta,
+\end{equation}
+where
+\begin{equation}
+  s = \frac{\pi w_{S1}^2}{\lambda}
+\end{equation}
+is the Rayleigh range, which serves as a scale factor converting angle
+to length.\footnote{The factor $s$ comes from the ABCD matrix for
+a FrFT: $B = s\sin\alpha$.  This is the ``$B$'' coefficient of
+the Collins integral kernel.}
+
+\subsection{A quartic screen at plane $k$}
+
+Consider a thin phase screen $\exp(ik_0 a_k r^4)$ applied at an
+intermediate plane reached by Gouy angle $\alpha_k$.  In terms of the
+original S1 phase-space coordinates, this screen adds an OPL
+\begin{equation}\label{eq:screen-1d}
+  \Delta\OPL_k = a_k\,y_k^4 = a_k\,(\cos\alpha_k\cdot y
+  + s\sin\alpha_k\cdot\theta)^4.
+\end{equation}
+Expanding via the binomial theorem,
+\begin{equation}\label{eq:binom}
+  a_k(\cos\alpha_k\cdot y + s\sin\alpha_k\cdot\theta)^4
+  = a_k\sum_{n=0}^{4}\binom{4}{n}\cos^{4-n}\!\alpha_k
+  \;\sin^n\!\alpha_k\;s^n\;y^{4-n}\theta^n.
+\end{equation}
+Each screen generates all five degree-4 monomials $y^{4-n}\theta^n$
+simultaneously, with relative weights fixed by the Gouy angle.
+
+\subsection{The system of equations}
+
+Summing over $K$ screens and matching the cross-term coefficients
+(those with $n\ge 1$), we require
+\begin{equation}\label{eq:system}
+  \boxed{
+  \sum_{k=1}^{K} a_k \;\binom{4}{n}\cos^{4-n}\!\alpha_k
+  \;\sin^n\!\alpha_k\;s^n = c_{(4-n),n},
+  \qquad n = 1,2,3,4.
+  }
+\end{equation}
+This is a linear system of 4 equations in $K$ unknowns $\{a_k\}$.
+
+\subsubsection*{On-axis: 2 screens}
+
+When M2 is untilted, only even-$n$ cross terms are nonzero
+($c_{22}$ and $c_{04}$; the odd ones $c_{31}$ and $c_{13}$ vanish by
+symmetry).  Two equations, two unknowns.  Since the meridional ray
+trace sees $r^4 = y^4$ at $x=0$, the binomial coefficients are
+$\binom{4}{2}=6$ and $\binom{4}{4}=1$:
+\begin{equation}\label{eq:2screen}
+  \begin{pmatrix}
+    6\cos^2\alpha_1\sin^2\alpha_1\,s^2 &
+    6\cos^2\alpha_2\sin^2\alpha_2\,s^2 \\
+    \sin^4\alpha_1\,s^4 &
+    \sin^4\alpha_2\,s^4
+  \end{pmatrix}
+  \begin{pmatrix} a_1 \\ a_2 \end{pmatrix}
+  =
+  \begin{pmatrix} c_{22} \\ c_{04} \end{pmatrix}.
+\end{equation}
+We place the screens at
+$\alpha_1 = \alpha_{\mathrm{cat}}/4$ and
+$\alpha_2 = \alpha_{\mathrm{cat}}/2$, where
+$\alpha_{\mathrm{cat}}$ is the total catseye Gouy phase.  This choice
+spaces them evenly in Gouy angle and avoids placing screens at
+$\alpha=0$ or $\alpha = \alpha_{\mathrm{cat}}$ (where $\sin\alpha$
+is small and the system becomes singular).
+
+\subsubsection*{Off-axis: 4 screens (joint system)}
+
+When $c_{31}$ and $c_{13}$ are nonzero, we have 4 target
+coefficients, requiring $K=4$ screens.  Two screens use $y^4$
+operators (directional, for the odd coma/distortion terms that act
+only in the meridional plane) and two use $r^4$ operators (isotropic,
+for the even astigmatism/field curvature terms).
+
+On meridional rays, $r^4 = y^4$, so all 4~screens have the same
+contribution formula~\eqref{eq:binom}.  The full $4\times 4$ system
+is solved jointly, with row scaling $c_{(4-n),n}/\bigl(\binom{4}{n}
+s^n\bigr)$ to make all matrix entries $O(1)$:
+\begin{equation}\label{eq:4screen}
+  \sum_{k=1}^{4} a_k\,\cos^{4-n}\!\alpha_k\;\sin^n\!\alpha_k
+  = \frac{c_{(4-n),n}}{\binom{4}{n}\,s^n},
+  \qquad n = 1,2,3,4.
+\end{equation}
+The $y^4$ screens are placed at $\alpha_{\mathrm{cat}}/3$ and
+$2\alpha_{\mathrm{cat}}/3$; the $r^4$ screens at
+$\alpha_{\mathrm{cat}}/4$ and $\alpha_{\mathrm{cat}}/2$.
+
+\medskip
+\noindent\textbf{Why a joint system?}  A sequential approach
+(solve odd terms first with $y^4$, then subtract their even
+side-effects before solving the $r^4$ system) is algebraically
+equivalent but numerically catastrophic: the $y^4$ side-effects on
+$c_{04}$ scale as $d_k\sin^4\!\alpha_k\,s^4$ and can exceed the
+physical $c_{04}$ by factors of $10^3$, making the adjusted
+right-hand side a difference of nearly-equal large numbers.  The
+joint system avoids this intermediate subtraction entirely; its
+condition number is typically $\sim 15$ (determined only by the Gouy
+angle spacing, not by~$s$).
+
+\subsection{Correction to the S1 screen}
+
+Each quartic screen also generates a $y^4$ term (the $n=0$ term in
+the binomial expansion):
+\begin{equation}\label{eq:deltac40}
+  \delta c_{40} = \sum_k a_k \cos^4\!\alpha_k.
+\end{equation}
+This is a position-dependent phase at S1 that the screen system adds
+as a side effect.  Since the S1 screen already applies the correct
+$W(y,0)$ (including the true $c_{40}$), we must subtract this
+parasitic $\delta c_{40}$ from the S1 screen to avoid double-counting.
+This is applied as
+$\hat{S}_1 \to \hat{S}_1 \cdot \exp(-ik_0\,\delta c_{40}\,r^4)$.
+
+
+\subsection{Degree-6 extension (Seidel~6 mode)}
+
+The degree-4 screens capture $c_{22}$ and $c_{04}$ but discard the
+degree-6 cross terms $c_{42}$, $c_{24}$, $c_{06}$ that are already
+extracted by the polynomial fit.  The dominant terms $c_{42}$ and
+$c_{24}$ can be captured by adding $r^6 = (x^2+y^2)^3$ screens; the
+pure-angle term $c_{06}\,\Theta^6$ is dropped because it is always
+negligible.
+
+\medskip
+\noindent\textbf{Why $c_{06}$ can be dropped.}  The physical phase
+contributed by each degree-6 cross term at the beam waist scales as
+$k_0\,c_{mn}\,w^m\,\theta_0^n$.  Successive terms in
+$n$ differ by a factor of $w^2/\theta_0^2 = s^2/\pi^2$, since
+increasing~$n$ by~2 (and decreasing~$m$ by~2) replaces a factor
+$w^2$ with~$\theta_0^2$.  For any practical beam, $s = \pi w^2/\lambda
+\gg 1$ ($s \sim 10^3$--$10^4$), so
+\[
+  c_{42}\,w^4\theta_0^2 \;\gg\; c_{24}\,w^2\theta_0^4 \;\gg\;
+  c_{06}\,\theta_0^6,
+\]
+with each step suppressed by $s^2 \sim 10^6$--$10^9$.  This is a
+fundamental scaling property of paraxial optics, independent of lens
+design: the pure-angle term $c_{06}\,\Theta^6$ is always at least
+$10^{6}$ times smaller than the next term and can be safely dropped,
+leaving only two degree-6 unknowns for two screens.
+
+At Gouy angle~$\alpha$, an $r^6$ screen contributes
+\[
+  b_k\,(r_k^2)^3 = b_k\bigl(\cos^2\!\alpha\,r^2
+  + \sin^2\!\alpha\,s^2\Theta^2\bigr)^3.
+\]
+Expanding the cube, the two cross terms we match are
+$3\cos^4\!\alpha\;\sin^2\!\alpha\;s^2\;r^4\Theta^2$ (for $c_{42}$)
+and $3\cos^2\!\alpha\;\sin^4\!\alpha\;s^4\;r^2\Theta^4$ (for
+$c_{24}$).
+
+\medskip
+\noindent\textbf{Choice of Gouy angles.}  With $\alpha_{\mathrm{cat}}
+\approx \pi$, a na\"ive 3-screen system at $\alpha_{\mathrm{cat}}
+k/4$ ($k=1,2,3$) places screens at $45^\circ$, $90^\circ$,
+$135^\circ$.  Screens~1 and~3 have identical $\cos^2\!/\sin^2$
+values ($0.5,\,0.5$), making the $3\times 3$ matrix nearly singular
+(condition number $\sim 1600$).  The solver produces two canceling
+strengths $b_1 \approx -b_3 \approx \pm 3\times 10^{-9}$ that each
+require $\sim 150$\,rad of phase on the $r^6$ eigenvalues --- completely
+unphysical.
+
+Instead, we use $K_6 = 2$ screens at $\beta_1 =
+\alpha_{\mathrm{cat}}/6$ and $\beta_2 = \alpha_{\mathrm{cat}}/3$
+($30^\circ$ and $60^\circ$ when $\alpha_{\mathrm{cat}} \approx
+\pi$), matching only $c_{42}$ and~$c_{24}$:
+\begin{equation}
+  \sum_{j=1}^{2} b_j
+  \begin{pmatrix}
+    3\cos^4\!\beta_j\;\sin^2\!\beta_j \\
+    3\cos^2\!\beta_j\;\sin^4\!\beta_j
+  \end{pmatrix}
+  =
+  \begin{pmatrix}
+    c_{42}/s^2 \\ c_{24}/s^4
+  \end{pmatrix}.
+\end{equation}
+This $2\times 2$ system has condition number~$\approx 2$, yielding
+screen strengths $\sim 300\times$ smaller than the 3-screen approach
+and max phases $\sim 0.5$\,rad at $N_{\max}=14$.
+
+The parasitic position term is $\delta c_{60} = \sum_j b_j\cos^6\!\beta_j$,
+subtracted from the S1 screen as
+$\hat{S}_1 \to \hat{S}_1\cdot\exp(-ik_0\,\delta c_{60}\,r^6)$.
+
+In Seidel~6 mode, the total catseye operator has 4~screens on-axis
+(2~quartic + 2~sextic), composed in order of Gouy angle.
+Off-axis adds 2 more $y^4$ screens (joint $4\times4$ system), giving
+6~screens total.
+
+\medskip
+\noindent\textbf{Screen count summary.}
+\begin{center}
+\begin{tabular}{lccl}
+\hline
+Case & Screens & System & Cross terms matched \\
+\hline
+On-axis, Seidel~4 & 2~$r^4$ & $2{\times}2$ & $c_{22},\,c_{04}$ \\
+Off-axis, Seidel~4 & $2\,y^4 + 2\,r^4$ & joint $4{\times}4$ &
+  $c_{31},\,c_{13},\,c_{22},\,c_{04}$ \\
+On-axis, Seidel~6 & $2\,r^4 + 2\,r^6$ & $2{\times}2 + 2{\times}2$
+  & above $+\, c_{42},\,c_{24}$ \\
+Off-axis, Seidel~6 & $2\,y^4{+}2\,r^4{+}2\,r^6$ &
+  $4{\times}4 + 2{\times}2$ & above $+\, c_{42},\,c_{24}$ \\
+\hline
+\end{tabular}
+\end{center}
+
+\medskip
+\noindent\textbf{Unmatched off-axis terms.}
+Off-axis (tilted M2), the polynomial fit also extracts degree-5 odd
+terms ($c_{41}$, $c_{23}$, $c_{05}$) and degree-6 odd terms ($c_{51}$,
+$c_{33}$, $c_{15}$).  These would require $y^5$ and $y^6_{\text{odd}}$
+screens respectively and are currently unmatched.  The same $s^2$
+scaling hierarchy applies within each odd degree:
+\[
+  c_{41}\,w^4\theta_0 \;\gg\; c_{23}\,w^2\theta_0^3
+  \;\gg\; c_{05}\,\theta_0^5,
+\]
+so only $c_{41}$ and $c_{23}$ are physically significant
+(the pure-angle terms $c_{05}$ and $c_{15}$ are negligible).
+At $\beta_{\text{tilt}} = 1$\,mrad, the dominant unmatched terms
+have phases $\sim 10^{-4}$\,rad, which is $\sim 100\times$ larger
+than the matched degree-6 even terms ($\sim 10^{-6}$\,rad) but
+$\sim 1000\times$ smaller than the matched degree-4 terms
+($\sim 10^{-1}$\,rad).  These unmatched terms scale linearly
+with~$\beta_{\text{tilt}}$ and vanish on-axis.
+
+\medskip
+\noindent\textbf{Connection to commutator errors.}
+The commutator $[\hat{r}^4_{\alpha_1}, \hat{r}^4_{\alpha_2}]$ between
+two degree-4 screens generates degree-6 corrections (of order
+$c_{mn}\cdot\lambda/w$).  Adding degree-6 screens absorbs these
+leading commutator errors alongside the genuine degree-6 Seidel
+aberrations.
+
+
+\section{Step 4: Building the catseye operator in the HG basis}
+
+\subsection{Exact unitary screens from eigendecomposition}
+
+Each screen has the form $\exp(ik_0 a_k \hat{O})$ where $\hat{O}$
+is $r^4$, $y^4$, or $r^6$ depending on the screen type.  Rather than
+approximating this as $1 + ik_0 a_k \hat{O} + \cdots$ (which would not
+be unitary), we build the exact matrix exponential.
+
+We construct each operator in the 2D HG basis analytically using
+Kronecker products of 1D operators ($x$ is tridiagonal in the HG basis
+with bandwidth~1, so $x^4$ has bandwidth~4):
+\begin{align}
+  r^4 &= (x^2 + y^2)^2 = x^4 \otimes I + 2\,x^2 \otimes y^2 + I \otimes y^4, \\
+  y^4 &= I \otimes y^4_{1\mathrm{D}}
+  \quad\text{(acts only along tilt direction)}, \\
+  r^6 &= (x^2 + y^2)^3 = x^6 \otimes I + 3\,x^4 \otimes y^2
+  + 3\,x^2 \otimes y^4 + I \otimes y^6.
+\end{align}
+Each is a real symmetric matrix of
+dimension $N_{\max}^2 \times N_{\max}^2$.
+
+Because each operator $\hat{O}$ is real symmetric, it has an orthogonal
+eigendecomposition $\hat{O} = U\,\Lambda\,U^T$ ($UU^T = I$).  The exact
+screen matrix is then
+\begin{equation}\label{eq:screen-exact}
+  \hat{P}_k = U\,\diag\!\bigl(e^{ik_0 a_k \lambda_j}\bigr)\,U^T,
+\end{equation}
+which is manifestly unitary.  Each operator type ($r^4$, $y^4$, $r^6$)
+is eigendecomposed once and reused for all screens of that type.
+
+\medskip
+\noindent\textbf{Phase threshold for degree-6 screens.}
+The $r^6$ operator eigenvalues grow as $\sim n^3$ (vs.\ $\sim n^2$
+for~$r^4$), so the highest eigenvalue can reach $\sim 6\times 10^6$
+at $N_{\max}=14$ compared to $\sim 3\times 10^4$ for~$r^4$.
+Although the screen strengths~$b_k$ are tiny, the product
+$k_0\,b_k\,\lambda_{\max}^{(r^6)}$ can exceed $100$\,rad, meaning
+most modes would need phase clamping.  A clamped screen no longer
+represents the intended polynomial: the high-order modes get arbitrary
+$\pm\pi$ phases instead of the correct values, introducing spurious
+mode coupling and significant finesse degradation.
+
+To prevent this, before committing to $r^6$ (or $x^6$/$y^6$)
+screens, the code checks
+\[
+  \max_k |k_0\,b_k\,\lambda_{\max}| \le 1\;\text{rad}.
+\]
+If any screen exceeds this threshold, \emph{all} degree-6 screens are
+skipped and the catseye operator uses degree-4 screens only.  For the
+AFL12-18 lens, this threshold is satisfied only for $N_{\max}\lesssim
+4$--$7$ (depending on cavity length); at the typical $N_{\max}=14$
+the degree-6 screens are always skipped.  Since the physical degree-6
+aberration is $\sim 8$\% of degree-4 at the beam waist, this has
+negligible impact on accuracy.
+
+\medskip
+\noindent\textbf{Phase clamping (safety net).}  As a secondary
+safeguard, the phase argument $k_0 a_k \lambda_j$ is clamped to
+$[-\pi,\pi]$ before exponentiation.  With the threshold check above,
+this clamp should never activate for degree-6 screens, but it
+protects against edge cases for degree-4 screens at extreme
+parameters.  Unitarity is preserved since the clamped phases are still
+real.
+
+\subsection{Composing the catseye operator}
+
+The full catseye operator replaces the simple diagonal FrFT
+$\hat{F}(\alpha_{\mathrm{cat}})$.  With screens at sorted Gouy
+angles $\alpha_1 < \alpha_2 < \cdots < \alpha_K$, it is:
+\begin{equation}\label{eq:compose}
+  \hat{C} = \hat{F}(\alpha_{\mathrm{cat}} - \alpha_K)\;
+  \hat{P}_K\;
+  \hat{F}(\alpha_K - \alpha_{K-1})\;
+  \hat{P}_{K-1}\;
+  \cdots\;
+  \hat{P}_1\;
+  \hat{F}(\alpha_1).
+\end{equation}
+Each intermediate FrFT $\hat{F}(\Delta\alpha)$ is diagonal
+(Eq.~\ref{eq:frft-diag}), so the matrix products alternate between
+diagonal scaling (FrFTs, $O(N^2)$ per application) and dense
+multiplication (screens, $O(N^3)$ per product, where $N = N_{\max}^2$).
+
+This composed $\hat{C}$ is then substituted into the round-trip
+operator~\eqref{eq:roundtrip} in place of the simple diagonal FrFT.
+
+
+\section{Assumptions and approximations}
+
+\subsection{The operator ordering (commutator) assumption}
+
+The central approximation is that the angle-dependent wavefront error
+$W_\times(y,\theta)$ can be replaced by a sequence of thin screens
+interleaved with free propagation (FrFTs).  This is exact if
+$W_\times$ is a \emph{polynomial of total degree~4} in $(y,\theta)$
+\textbf{and} the screens are infinitesimally thin (the split-step
+approximation).
+
+More precisely, we are replacing a single operator
+\[
+  \hat{U}_{\mathrm{exact}} = \exp\!\Bigl[\,ik_0\bigl(
+  c_{22}\,y^2\theta^2 + c_{04}\,\theta^4 + \cdots\bigr)\Bigr]
+\]
+(which involves the non-commuting operators $\hat{y}$ and $\hat{\theta}
+= -i\frac{\lambda}{2\pi}\partial_y$) with a product of operators that
+each act in position space only (at their respective Gouy planes):
+\[
+  \hat{U}_{\mathrm{approx}} = \prod_k
+  \hat{F}(\Delta\alpha_k)\;\exp(ik_0 a_k \hat{r}^4).
+\]
+
+\subsubsection*{When is this accurate?}
+
+The error arises from operator commutators.  For two operators
+$\hat{A}$ and $\hat{B}$:
+\[
+  e^{\hat{A}+\hat{B}} = e^{\hat{A}}\,e^{\hat{B}}\,
+  e^{-\frac{1}{2}[\hat{A},\hat{B}] + \cdots}.
+\]
+The commutator $[\hat{y}^m, \hat{\theta}^n]$ introduces terms of
+order $\hbar \sim \lambda/w$ (the ratio of wavelength to beam size).
+Since the Seidel coefficients $c_{mn}$ are themselves small (they
+represent aberrations beyond paraxial), the commutator corrections
+are of order $c_{mn} \times (\lambda/w)$, which is a product of two
+small quantities.
+
+Concretely:
+\begin{itemize}
+\item The Seidel terms scale as $(y/f)^4$ or $(y/f)^3(\theta\cdot f)$,
+  where $f$ is the lens focal length.  For $w_{S1} \approx 1\,$mm
+  and $f \approx 18\,$mm, these are $\sim 10^{-5}$\,mm corrections
+  to the OPL.
+\item The commutator correction scales as
+  $c_{mn} \times \lambda/(2\pi w) \sim 10^{-5} \times 2\times 10^{-4}
+  \sim 10^{-9}$, negligible compared to the direct aberration.
+\end{itemize}
+
+\subsection{Thin-screen approximation}
+
+The screens are applied as instantaneous phase kicks at discrete Gouy
+planes.  In reality, the aberration accumulates continuously through
+the lens.  The split-step error depends on the number of screens and
+the magnitude of the phase.  With $K=2$ screens (on-axis) or $K=4$
+(off-axis), the splitting error is subdominant to the polynomial
+truncation error (we fit only degree~4 or~6 polynomials to the
+ray-traced OPL).
+
+\subsection{Polynomial truncation}
+
+The ray-traced $W_\times(y,\theta)$ contains terms beyond degree~4
+(degree~6, 8, \ldots).  We only capture degrees up to $D=4$ (or~6
+if \texttt{max\_degree=6} is used).  Higher-degree terms contribute
+at the level of $(y/f)^6 \sim 10^{-7}$\,mm and are negligible for
+the beam sizes and focal lengths in this cavity.
+
+\subsection{Meridional rays and rotational symmetry of the screens}
+\label{sec:meridional}
+
+The ray tracing is purely meridional (2D, in the $y$-$z$ plane), and
+the screens use the rotationally-symmetric operator $r^4 = (x^2+y^2)^2$.
+The validity of this depends on whether the beam is centered on the
+lens axis.
+
+\subsubsection*{On-axis beam (no displacement)}
+
+When the beam is centered on the lens axis, the aberration is
+rotationally symmetric, and the meridional ray trace captures all the
+information.  The 2D cross terms are determined by the 1D coefficients
+through $(x^2+y^2)^2 = x^4 + 2x^2 y^2 + y^4$.  The $r^4$ screens
+are exact in this case.
+
+\subsubsection*{Displaced beam (sagittal ray trace and anisotropy correction)}
+
+When the microlens is translated transversely, the cavity eigenmode
+shifts off the lens axis by $\delta_{S1}$ (computed via local ABCD
+iteration).  M2 remains perpendicular to the lens axis, so the
+catseye retroreflection preserves $\theta\to-\theta$ symmetry and the
+cross terms remain even--even ($c_{22}$, $c_{04}$ only).
+
+However, the displaced beam sees an aberration landscape that is
+\emph{not} rotationally symmetric about the beam center.  The lens is
+rotationally symmetric about its own axis, but a beam displaced by
+$\delta_{S1}$ in $y$ samples the lens at different radial positions
+along $y$ versus along~$x$: a meridional ray at beam height~$y$ hits
+the lens at radius $|y + \delta_{S1}|$, while a sagittal ray at beam
+height~$x$ hits at radius $\sqrt{x^2 + \delta_{S1}^2}$.
+
+To capture this anisotropy, the code traces rays in both directions:
+\begin{enumerate}
+\item \textbf{Meridional trace}: rays in the $y$-$z$ plane at the
+  displaced position $\to c_{22}^{(y)},\; c_{04}^{(y)}$.
+\item \textbf{Sagittal trace}: rays in the $x$-$z$ plane at
+  perpendicular offset $r_\perp = |\delta_{S1}|$.  The effective
+  radial position on the asphere is $r_{\mathrm{eff}} =
+  \sqrt{x^2 + r_\perp^2}$, and the surface slope in~$x$ is
+  $(dz/dr)(x/r_{\mathrm{eff}})$ (reduced by the projection factor).
+  $\to c_{22}^{(x)},\; c_{04}^{(x)}$.
+\end{enumerate}
+
+The resulting coefficients are decomposed as:
+\begin{align}
+  c_{\mathrm{avg}} &= \tfrac{1}{2}\bigl(c^{(y)} + c^{(x)}\bigr)
+  \quad\to\; r^4 \text{ screens (isotropic)}, \\
+  \Delta c &= \tfrac{1}{2}\bigl(c^{(y)} - c^{(x)}\bigr)
+  \quad\to\; y^4 \text{ screens } (+\Delta c),\;
+  x^4 \text{ screens } (-\Delta c).
+\end{align}
+The $r^4$ screens use the averaged coefficients, which correctly
+generate the mixed cross terms ($x^2\theta_y^2$, $y^2\theta_x^2$,
+$\theta_x^2\theta_y^2$) that arise from $(x^2+y^2)^2$.  The
+directional $x^4 = x^4_{1\mathrm{D}}\otimes I$ and
+$y^4 = I \otimes y^4_{1\mathrm{D}}$ screens correct only the
+diagonal terms ($x^2\theta_x^2$ and $y^2\theta_y^2$ respectively).
+Since $x^4$ and $y^4$ act on independent axes, they commute exactly.
+
+The parasitic position terms from the anisotropy screens cancel:
+$+\Delta c_k\cos^4\!\alpha_k$ from $y^4$ and
+$-\Delta c_k\cos^4\!\alpha_k$ from $x^4$, so $\delta c_{40}$ is
+unchanged from the isotropic part alone.
+
+The same decomposition extends to degree~6 (Seidel~6 mode): averaged
+$r^6$ screens plus directional $x^6$/$y^6$ anisotropy corrections.
+
+Note that the \emph{position-dependent} aberration is handled
+correctly for displaced beams: the S1~screen evaluates the ray-traced
+$W(r)$ at $r = \sqrt{(x+\delta_{S1})^2 + y^2}$, properly referencing
+the lens axis rather than the beam axis.
+
+\subsubsection*{M2 tilt (directional screens)}
+
+When M2 is tilted by angle~$\beta$, the catseye retroreflection
+breaks the $\theta\to-\theta$ symmetry
+(Eq.~\ref{eq:OPLcat-offaxis}), producing odd cross terms $c_{31}$
+and $c_{13}$ that describe coma and distortion with a preferred
+direction---the plane of tilt.
+
+These odd terms act only in the meridional (tilt) plane, so the
+$y^4$ screens (directional) handle the coma/distortion while $r^4$
+screens (isotropic) handle astigmatism/field curvature.  All four
+cross terms are matched simultaneously via the joint $4\times4$
+system~\eqref{eq:4screen}, avoiding the catastrophic side-effect
+subtraction that arises from a sequential solve (see the ``Off-axis''
+discussion above).
+
+The parasitic $\delta c_{40}$ correction to S1 includes contributions
+from all four screen types.
+
+
+\section{Summary of the pipeline}
+
+\begin{enumerate}
+\item \textbf{Ray trace} $\OPL(y,\theta)$ on a
+  $(101 \times 51)$ grid spanning $\pm 3w$ in position and $\pm 3\theta_0$
+  in angle.  Form the catseye round-trip OPL via
+  Eq.~\eqref{eq:OPLcat-onaxis} or~\eqref{eq:OPLcat-offaxis}.
+
+\item \textbf{Extract paraxial baseline} from the grid center by
+  finite differences and subtract it.
+
+\item \textbf{Subtract position-only aberration} $W(y,0)$ to isolate
+  the cross terms $W_\times(y,\theta)$.
+
+\item \textbf{Fit polynomial} to $W_\times$ by least squares:
+  degree~4 yields $\{c_{22}, c_{04}\}$ on-axis (plus $c_{31}$, $c_{13}$
+  off-axis); degree~6 adds $\{c_{42}, c_{24}\}$ ($c_{06}$ is dropped
+  as negligible).
+
+\item \textbf{Solve the linear system(s)} for screen strengths at
+  chosen Gouy angles:
+  \begin{itemize}
+  \item \emph{Seidel~4, on-axis}: 2~$r^4$ screens (Eq.~\ref{eq:2screen}).
+  \item \emph{Seidel~4, off-axis}: joint $4\times4$ system
+    (Eq.~\ref{eq:4screen}) for 2~$y^4$ + 2~$r^4$ screens.
+  \item \emph{Seidel~6}: add 2~$r^6$ screens at $\alpha_{\mathrm{cat}}/6$
+    and $\alpha_{\mathrm{cat}}/3$, matching $c_{42}$ and~$c_{24}$.
+    Skipped if max phase exceeds 1\,rad (see below).
+  \end{itemize}
+
+\item \textbf{Build operators} ($r^4$, $y^4$, $r^6$ as needed) in
+  the HG basis analytically; eigendecompose each once.
+
+\item \textbf{Compose the catseye operator}~\eqref{eq:compose} by
+  alternating diagonal FrFTs and exact unitary screens from
+  Eq.~\eqref{eq:screen-exact}, sorted by Gouy angle.
+
+\item \textbf{Correct S1 screen} by subtracting the parasitic
+  $\delta c_{40}$ (Eq.~\ref{eq:deltac40}) and, in Seidel~6 mode,
+  $\delta c_{60}$.
+
+\item \textbf{Assemble the round-trip matrix}~\eqref{eq:roundtrip}
+  and eigendecompose to find the cavity eigenmodes and finesse.
+\end{enumerate}
+
+\end{document}

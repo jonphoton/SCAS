@@ -1,0 +1,23 @@
+# Examples
+
+Four runnable demos. They take no arguments, resolve paths relative to the
+repo, and each writes its figure into `../images/`.
+
+```bash
+python3 examples/01_simple_catseye.py        # ~20 s
+python3 examples/02_cavity_array.py          # ~30 s
+python3 examples/03_loss_budget.py           # ~30 s
+python3 examples/04_form_error_spectrum.py   # ~40 s
+```
+
+| Script | What it shows |
+|---|---|
+| `01_simple_catseye.py` | The plain two-mirror catseye: the stability window, the transverse-mode degeneracies inside it, and the solver's own numerical floor — validated against the analytic Gaussian clip loss. The cheapest thing here, so run it first to check the install. |
+| `02_cavity_array.py` | The headline build: asphere + tube lens + microlens array between planar mirrors, with the shipped AR coating and the measured form error. Finesse four ways, the loss budget, and the sweep across the stability window. |
+| `03_loss_budget.py` | Taking that apart: which aperture binds, which measured surface costs the power, ALD vs IBS, and the surface RMS a target finesse would require. |
+| `04_form_error_spectrum.py` | The measured map octave by octave, behind a known-answer check — a pure sinusoid of amplitude `A` must cost exactly `A^2` once its scatter clears the aperture. |
+
+`common.py` holds the shared setup: the cavity-array build solved from the
+`.zmx` prescriptions, the measured form-error screens, the coating stacks,
+and a one-line solve. It is the shortest honest path from the lens files to
+a finesse — read it before writing your own driver.
