@@ -24,7 +24,7 @@ all: they are about the cavity itself.
 | `04_form_error_spectrum.py` | The measured map octave by octave, behind a known-answer check — a pure sinusoid of amplitude `A` must cost exactly `A^2` once its scatter clears the aperture. |
 | `05_degeneracies.py` | **Perfect lens, perfect coating, and the finesse still collapses.** Transverse-mode degeneracies, predicted from the Gouy phase before any solve, then found exactly where predicted. Only one of the five costs anything — parity forbids the odd ones — and the loss is the aperture clipping high-order content the degeneracy mixes in, not the mode getting bigger. |
 | `06_field_of_view.py` | A field-of-view calculation with three competing definitions of the edge — stability, finesse, focal quality — and which one binds. |
-| `07_offaxis_focus.py` | Why the finesse is not a measure of focal quality, and why the paraxial waist is worse than useless off axis: it moves the wrong way. |
+| `07_offaxis_focus.py` | Why the finesse is not a measure of focal quality, and why the paraxial waist is worse than useless off axis — it moves the wrong way. Then the surprise: one pass through the asphere is 0.18 waves of nearly pure coma, but the catseye inverts the beam and cancels it ~1000×, so the focus survives. Cross-checked against a ray trace with no modal basis in it. |
 
 `common.py` holds the shared setup: the cavity-array build solved from the
 `.zmx` prescriptions, the measured form-error screens, the coating stacks,

@@ -212,15 +212,24 @@ array cell and the finesse is nearly flat over the same range, and the mode
 only grows 2% at the asphere, so what the cell is cutting is light that
 off-axis aberration scatters out of the fundamental.
 
-`examples/07_offaxis_focus.py` is the warning that goes with it. Off axis,
-the paraxial waist at M1 *shrinks* 5% — it would have you report a tighter
-focus — while the actual peak intensity falls. The finesse moves 17% out to
-2.4 mm and tells you nothing either. Only the Strehl follows the focus. In
-this build the degradation is small (Strehl stays above 0.96 across the
-usable field, because the beam stays nearly centred on the asphere), but
-the direction disagreement is the point: aberration is a unitary phase
-screen, so it spoils the focus *before*, and sometimes without, costing the
-cavity any power.
+`examples/07_offaxis_focus.py` asks why. Off axis the paraxial waist at M1
+*shrinks* 5% — it would have you report a tighter focus — while the actual
+peak intensity falls; the finesse moves 17% out to 2.4 mm and tells you
+nothing either. Only the Strehl follows the focus, and it stays above 0.96
+across the whole usable field.
+
+That last number deserves suspicion, because **one pass** through this
+asphere at the same field angle picks up 0.18 waves RMS, essentially all of
+it coma, which alone would put the Strehl at 0.27. It survives because a
+catseye **inverts the beam**: light crossing the lens at +y returns at −y,
+and coma is odd, so the second pass subtracts what the first added. Traced
+directly, the odd content drops from 0.1812 waves in one pass to 0.0002
+over the round trip — a factor of 986 — leaving an even residual of 0.0187
+waves. The remaining tails are not comatic at all.
+
+The example then cross-checks the whole thing: the round-trip wavefront
+gives a Strehl by ray tracing alone, with no modal basis anywhere in it,
+and it agrees with the solver to within 2.6% across the field.
 
 ### And the baseline
 

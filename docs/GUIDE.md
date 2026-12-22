@@ -129,7 +129,7 @@ not after.
 | `05_degeneracies.py` | ~2 min | With a perfect lens and perfect coatings, the finesse still drops hard at transverse-mode degeneracies. Predicts them from the Gouy phase, shows only the parity-allowed ones bite, and proves the loss is clipping by repeating it with a lens that cannot
 clip. |
 | `06_field_of_view.py` | ~1.5 min | A field-of-view calculation: stability wall, finesse threshold and Strehl threshold, and which binds. |
-| `07_offaxis_focus.py` | ~1.5 min | Off axis the finesse and the paraxial waist both look fine while the focus degrades. Measure the Strehl. |
+| `07_offaxis_focus.py` | ~2 min | Off axis the finesse and the paraxial waist both mislead; measure the Strehl. Shows why the focus survives at all: one pass is 0.18 waves of coma, and the catseye's beam inversion cancels it ~1000x. Cross-checked against a pure ray trace. |
 
 Run them from anywhere; they resolve paths relative to the repo.
 
