@@ -127,7 +127,7 @@ def main():
     gg = dict(g_best, aperture_radius=min(g_best['aperture_radius'], ap_t))
     _, _, _, v = C.solve_evec(gg, N_max=N_MAX, mode='weyl')
 
-    fig, axes = plt.subplots(1, 3, figsize=(15.2, 5.3))
+    fig, axes = plt.subplots(1, 3, figsize=(14.2, 5.0))
 
     ax = axes[0]
     for ap, col in zip(APERTURES, COLORS):
@@ -140,15 +140,15 @@ def main():
         ax.axvline(e * 1e3, color='#c9a0dc', lw=1.0, alpha=0.8, zorder=0)
     if degen:
         ax.text(degen[0][0] * 1e3, 0.5, ' mode degeneracy', rotation=90,
-                fontsize=10, color='#8a5fa8', va='top', ha='left')
+                fontsize=13, color='#8a5fa8', va='top', ha='left')
     ax.axhspan(1e-18, FLOOR, color='0.85', zorder=0)
     ax.text(eps_ok.max() * 1e3 * 0.03, FLOOR / 25,
             'numerical floor — not physical', ha='left', va='top',
-            fontsize=11, color='0.3')
+            fontsize=14, color='0.3')
     ax.set_ylim(1e-12, 1.0)
     ax.set_xlabel('eps (um)')
     ax.set_ylabel('Round-trip loss')
-    ax.set_title('Solid: solver.  Dotted: Gaussian clip estimate')
+    ax.set_title('Solver (solid) vs\nGaussian clip law (dotted)')
     ax.legend(fontsize=11, loc='lower right')
     ax.grid(True, alpha=0.3, which='both')
 
@@ -170,13 +170,12 @@ def main():
                             lw=1.0, ls='--'))
     ax.set_xlabel('x (mm)')
     ax.set_ylabel('y (mm)')
-    ax.set_title(f"Eigenmode at S1, stop at a = {ap_t:.2f} mm "
-                 f"(eps = {eps_best*1e3:.0f} um)")
+    ax.set_title(f"Eigenmode at S1\n(a = {ap_t:.2f} mm, eps = {eps_best*1e3:.0f} um)")
     fig.colorbar(im, ax=ax, fraction=0.046, label='normalised intensity')
 
     fig.suptitle('Simple catseye: AFL12-18 asphere, 500 mm arm, '
-                 'no form error, no coating', fontsize=16, y=0.995)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
+                 'no form error, no coating', y=0.955)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
     C.savefig(fig, '01_simple_catseye.png')
 
 

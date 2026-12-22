@@ -27,3 +27,6 @@ src/.gui_state.json
 *.synctex.gz
 *.fls
 *.fdb_latexmk
+
+# cached example results (regenerate with --fresh)
+examples/.cache/

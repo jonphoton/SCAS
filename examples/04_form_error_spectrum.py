@@ -173,7 +173,7 @@ def _sinusoid_matrix(N_max, w, screen_fn):
 
 def _plot(bands, rms_b, dl_b, d_full, sin_f, sin_r, cum_f, cum_F, f_cut,
           F_tot, F_ideal):
-    fig, axes = plt.subplots(1, 3, figsize=(15.6, 5.5))
+    fig, axes = plt.subplots(1, 3, figsize=(14.4, 5.1))
 
     ax = axes[0]
     ax.semilogx(sin_f, sin_r, 'o-', color='#1f77b4', lw=1.6, ms=5)
@@ -183,7 +183,7 @@ def _plot(bands, rms_b, dl_b, d_full, sin_f, sin_r, cum_f, cum_F, f_cut,
     ax.set_xlabel('spatial frequency (cyc/mm)')
     ax.set_ylabel(r'$\Delta$loss / $A^2$')
     ax.set_ylim(-0.15, max(sin_r) * 1.18)
-    ax.set_title('Known-answer check: a pure sinusoid', fontsize=13)
+    ax.set_title('Known-answer check:\na pure sinusoid')
     ax.legend(fontsize=11, loc='center left')
     ax.grid(True, alpha=0.3, which='both')
 
@@ -191,10 +191,10 @@ def _plot(bands, rms_b, dl_b, d_full, sin_f, sin_r, cum_f, cum_F, f_cut,
     xpos = np.arange(len(bands))
     ax.bar(xpos, rms_b, color='#d98f7d')
     ax.set_xticks(xpos)
-    ax.set_xticklabels(bands, rotation=55, ha='right', fontsize=10)
+    ax.set_xticklabels(bands, rotation=55, ha='right')
     ax.set_xlabel('band (cyc/mm)')
     ax.set_ylabel('S1 RMS in band (nm)')
-    ax.set_title('Flat per octave: tooling ripple, not figure', fontsize=13)
+    ax.set_title('Flat per octave:\ntooling ripple, not figure')
     ax2 = ax.twinx()
     ax2.plot(xpos, 100 * np.array(dl_b) / d_full, 'o-', color='#1f77b4',
              lw=1.4, ms=4)
@@ -211,13 +211,13 @@ def _plot(bands, rms_b, dl_b, d_full, sin_f, sin_r, cum_f, cum_F, f_cut,
     ax.set_yscale('log')
     ax.set_xlabel('keep only f > f_min (cyc/mm)')
     ax.set_ylabel('Finesse')
-    ax.set_title('Polishing out the coarse end barely helps', fontsize=13)
+    ax.set_title('Polishing the coarse end\nbarely helps')
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3, which='both')
 
     fig.suptitle('Form error by spatial frequency, and the known-answer '
-                 'check behind it', fontsize=16, y=0.995)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
+                 'check behind it', y=0.955)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
     C.savefig(fig, '04_form_error_spectrum.png')
 
 

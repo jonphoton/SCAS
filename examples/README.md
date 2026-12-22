@@ -30,3 +30,18 @@ all: they are about the cavity itself.
 `.zmx` prescriptions, the measured form-error screens, the coating stacks,
 and a one-line solve. It is the shortest honest path from the lens files to
 a finesse — read it before writing your own driver.
+
+
+## Redrawing without re-solving
+
+These scripts cache their solved results in `examples/.cache/`, so changing
+a label or a colour redraws in about a second instead of re-running the
+physics. The cache is reused until you ask for it not to be:
+
+```bash
+python3 examples/06_field_of_view.py            # ~1 s from cache
+python3 examples/06_field_of_view.py --fresh    # re-solve, ~2 min
+```
+
+Pass `--fresh` whenever the physics changes — a different lens, aperture,
+basis size or sweep range. Changing only plotting code does not need it.

@@ -499,21 +499,68 @@ def finesse(loss):
     return np.inf if loss <= 0 else np.pi * np.sqrt(1.0 - loss) / loss
 
 
+CACHE_DIR = os.path.join(HERE, '.cache')
+
+
+def cached(tag, build, fresh=None):
+    """Run `build()` once and keep the result, so redrawing is free.
+
+    These examples solve for a couple of minutes and then draw a figure.
+    Without this, moving a label means solving again -- which is a silly
+    way to spend two minutes, and exactly the trap this repo warns about
+    elsewhere: do not recompute what you already know.
+
+        data = C.cached('06_fov', compute_everything)
+
+    `build` returns any picklable object. The result lands in
+    `examples/.cache/<tag>.pkl` and is reused until you pass `--fresh` on
+    the command line (or `fresh=True`), which is what you do whenever the
+    PHYSICS changes. Changing only the plotting code does not need it.
+    """
+    import pickle
+    if fresh is None:
+        fresh = '--fresh' in sys.argv
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    path = os.path.join(CACHE_DIR, f'{tag}.pkl')
+    if not fresh and os.path.exists(path):
+        try:
+            with open(path, 'rb') as f:
+                out = pickle.load(f)
+            print(f"  [cache] reusing {os.path.relpath(path, ROOT)} "
+                  f"-- pass --fresh to recompute")
+            return out
+        except Exception as exc:
+            print(f"  [cache] ignoring unreadable cache ({exc})")
+    out = build()
+    try:
+        with open(path, 'wb') as f:
+            pickle.dump(out, f)
+        print(f"  [cache] wrote {os.path.relpath(path, ROOT)}")
+    except Exception as exc:
+        print(f"  [cache] could not write cache ({exc})")
+    return out
+
+
 def use_plot_style():
     """Readable defaults. Called on import; the figures are meant to be
     looked at on a page, not squinted at."""
     import matplotlib.pyplot as plt
+    # What matters for legibility on a page is points per inch of FIGURE
+    # WIDTH, not points: enlarging the canvas and the font together leaves
+    # the text exactly as small as it was. These sizes are paired with
+    # deliberately narrow figures (~12-13 in) to put the suptitle near
+    # 1.7 pt/in, against 1.05 for matplotlib's defaults at this size.
     plt.rcParams.update({
-        'font.size': 13,
-        'axes.titlesize': 14,
-        'axes.labelsize': 13.5,
-        'xtick.labelsize': 12,
-        'ytick.labelsize': 12,
-        'legend.fontsize': 11,
-        'figure.titlesize': 16,
+        'font.size': 16,
+        'axes.titlesize': 18,
+        'axes.labelsize': 17,
+        'xtick.labelsize': 14.5,
+        'ytick.labelsize': 14.5,
+        'legend.fontsize': 13.5,
+        'figure.titlesize': 21,
         'axes.titlepad': 9,
-        'lines.linewidth': 2.0,
-        'lines.markersize': 6,
+        'lines.linewidth': 2.2,
+        'lines.markersize': 6.5,
     })
 
 
@@ -538,8 +585,8 @@ def add_atom_axis(ax, um_per_mm, label='atom plane offset (um)'):
     sec = ax.secondary_xaxis(
         'top', functions=(lambda x: x * um_per_mm,
                           lambda u: u / max(um_per_mm, 1e-30)))
-    sec.set_xlabel(label, fontsize=12.5, labelpad=6)
-    sec.tick_params(labelsize=11)
+    sec.set_xlabel(label, fontsize=16, labelpad=6)
+    sec.tick_params(labelsize=14)
     return sec
 
 
@@ -551,8 +598,8 @@ def add_atom_axis_from_tilt(ax, label='atom plane offset (um)'):
     f_mm = cfl.f_eff
     sec = ax.secondary_xaxis(
         'top', functions=(lambda t: t * f_mm, lambda u: u / f_mm))
-    sec.set_xlabel(label, fontsize=12.5, labelpad=6)
-    sec.tick_params(labelsize=11)
+    sec.set_xlabel(label, fontsize=16, labelpad=6)
+    sec.tick_params(labelsize=14)
     return sec
 
 

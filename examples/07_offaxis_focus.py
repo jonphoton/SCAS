@@ -108,17 +108,21 @@ def main():
           f"{r0['w_ideal_um']:.4f} um vs paraxial w_M1 "
           f"{g0['w_M1']*1e3:.4f} um, on-axis Strehl {r0['strehl']:.4f}\n")
 
-    rows = []
-    for dm in OFFSETS:
-        g = C.geometry(cfg, delta_micro=dm, ap_micro=0.0)
-        if g is None:
-            continue
-        loss, F, v, _ = C.solve_fundamental(g, N_max=N_MAX, mode='weyl')
-        p = C.atom_plane_psf(g['theta_S1'], g['w_S1'], g['d_short'])
-        rt = wfe_round_trip(g['theta_S1'], g['w_S1'], g['d_short'])
-        rows.append(dict(dm=dm, F=F, th=g['theta_S1'], w_M1=g['w_M1'],
-                         w_S1=g['w_S1'], psf=p, rt=rt,
-                         mstrehl=modal_strehl(v, N_MAX, g['w_M1'])))
+    def _rows():
+        out = []
+        for dm in OFFSETS:
+            g = C.geometry(cfg, delta_micro=dm, ap_micro=0.0)
+            if g is None:
+                continue
+            loss, F, v, _ = C.solve_fundamental(g, N_max=N_MAX, mode='weyl')
+            p = C.atom_plane_psf(g['theta_S1'], g['w_S1'], g['d_short'])
+            rt = wfe_round_trip(g['theta_S1'], g['w_S1'], g['d_short'])
+            out.append(dict(dm=dm, F=F, th=g['theta_S1'], w_M1=g['w_M1'],
+                            w_S1=g['w_S1'], psf=p, rt=rt,
+                            mstrehl=modal_strehl(v, N_MAX, g['w_M1'])))
+        return out
+
+    rows = C.cached('07_offaxis_rows', _rows)
 
     dm = np.array([r['dm'] for r in rows])
     th = np.array([r['th'] for r in rows])
@@ -181,7 +185,7 @@ def main():
 
 def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim,
           um_per_mm):
-    fig = plt.figure(figsize=(15.2, 10.6))
+    fig = plt.figure(figsize=(13.2, 10.0))
     gs = fig.add_gridspec(2, 3, hspace=0.52, wspace=0.30,
                           left=0.065, right=0.98, top=0.845, bottom=0.055)
 
@@ -199,14 +203,14 @@ def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim,
         ax.axvline(lim, color='#c0392b', ls='--', lw=1.3, alpha=0.7)
         ax.annotate(f'Strehl 0.8 at {lim:.2f} mm', (lim, 1.0),
                     textcoords='offset points', xytext=(8, -12),
-                    fontsize=11.5, color='#c0392b')
+                    fontsize=14, color='#c0392b')
     ax.axhline(1.0, color='0.6', lw=1, ls=':')
     ax.set_xlabel('lenslet offset (mm)')
     ax.set_ylabel('relative to on-axis')
-    ax.set_title('Four metrics. Only one of them is about the focus.',
-                 fontsize=14, pad=32)
+    ax.set_title('Four metrics — only one is about the focus',
+                 fontsize=17, pad=32)
     C.add_atom_axis(ax, um_per_mm)
-    ax.legend(fontsize=11.5, loc='lower left')
+    ax.legend(fontsize=11, loc='lower left')
     ax.grid(True, alpha=0.3)
 
     # (b) why the finesse survives: one pass vs round trip
@@ -222,10 +226,10 @@ def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim,
                label='Marechal $\\lambda/14$')
     ax.set_xlabel('field tilt (mrad)')
     ax.set_ylabel('WFE (waves RMS)')
-    ax.set_title('The cancellation that saves the finesse',
-                 fontsize=13, pad=32)
+    ax.set_title('The cancellation that\nsaves the finesse',
+                 fontsize=16, pad=32)
     C.add_atom_axis_from_tilt(ax)
-    ax.legend(fontsize=10.5, loc='lower right')
+    ax.legend(fontsize=11, loc='lower right')
     ax.grid(True, alpha=0.3, which='both')
 
     # (c-e) the focus itself
@@ -250,14 +254,13 @@ def _plot(rows, dm, th, F, S_atom, S_modal, wM1, wfe1, odd1, rt, lim,
             ax.set_ylabel('y at the focus (um)   [tilt axis]')
         ax.set_title(f"offset {r['dm']:.1f} mm,  tilt "
                      f"{abs(r['th'])*1e3:.1f} mrad\n"
-                     f"Strehl {p['strehl']:.3f}   (finesse {r['F']:.0f})",
-                     fontsize=13)
+                     f"Strehl {p['strehl']:.3f}   (finesse {r['F']:.0f})")
 
     fig.suptitle('Off axis the focus goes comatic while the finesse holds '
                  '— the catseye cancels the coma only AFTER the focus\n'
                  'Dashed circle: the ideal waist. Focus computed by Fourier '
                  'optics from the ray-traced pupil, no modal basis.',
-                 fontsize=16, y=0.985)
+                 y=0.985)
     C.savefig(fig, '07_offaxis_focus.png')
 
 

@@ -165,18 +165,18 @@ def main():
 
 
 def _plot(ladder, surf, coat, rms_nm, losses, k, needs, l_ideal, F_ideal):
-    fig, axes = plt.subplots(1, 3, figsize=(15.4, 5.5))
+    fig, axes = plt.subplots(1, 3, figsize=(14.2, 5.1))
 
     ax = axes[0]
     names = [n for n, _ in ladder]
     aps = [gg['aperture_radius'] for _, gg in ladder]
     ax.barh(range(len(names)), aps, color=['#1f77b4', '#7dc98f', '#d98f7d'])
     ax.set_yticks(range(len(names)))
-    ax.set_yticklabels([n.replace('+ ', '+\n') for n in names], fontsize=12)
+    ax.set_yticklabels([n.replace('+ ', '+\n') for n in names])
     for i, a in enumerate(aps):
-        ax.text(a + 0.05, i, f'{a:.3f} mm', va='center', fontsize=12)
-    ax.set_xlabel('semi-aperture mapped to S1 (mm)')
-    ax.set_title('Which aperture binds', fontsize=13)
+        ax.text(a + 0.05, i, f'{a:.3f} mm', va='center')
+    ax.set_xlabel('semi-aperture at S1 (mm)')
+    ax.set_title('Which aperture binds')
     ax.set_xlim(0, max(aps) * 1.35)
     ax.invert_yaxis()
     ax.grid(True, alpha=0.3, axis='x')
@@ -202,13 +202,13 @@ def _plot(ladder, surf, coat, rms_nm, losses, k, needs, l_ideal, F_ideal):
             b.set_alpha(0.45)
             ax.text(b.get_x() + b.get_width() / 2, l_ideal * 1.3,
                     f'{v:+.0e}\nbelow floor', ha='center', va='bottom',
-                    fontsize=10, color='0.25')
+                    fontsize=13, color='0.25')
     ax.set_yscale('log')
     ax.set_ylim(l_ideal / 3, max(vals) * 6)
     ax.set_ylabel('added round-trip loss')
     ax.axhline(l_ideal, color='0.4', ls='--', lw=1,
                label=f'ideal floor ({l_ideal:.1e})')
-    ax.set_title('Form error (left) vs coating (right)', fontsize=13)
+    ax.set_title('Form error vs coating')
     ax.legend(fontsize=11, loc='upper center')
     ax.grid(True, alpha=0.3, axis='y', which='both')
     ax.tick_params(axis='x', labelsize=9)
@@ -224,16 +224,16 @@ def _plot(ladder, surf, coat, rms_nm, losses, k, needs, l_ideal, F_ideal):
     for T, rms_need, _ in needs:
         ax.axvline(rms_need, color='#7dc98f', lw=0.8, alpha=0.7)
         ax.text(rms_need, losses[nz].max() * 1.6, f'F={T//1000}k',
-                rotation=90, fontsize=10, ha='right', va='top', color='0.3')
+                rotation=90, fontsize=13, ha='right', va='top', color='0.3')
     ax.set_xlabel('S1 whole-aperture RMS (nm)')
     ax.set_ylabel('added round-trip loss')
-    ax.set_title('Loss is quadratic in surface RMS', fontsize=13)
+    ax.set_title('Loss is quadratic in RMS')
     ax.legend(fontsize=11, loc='lower right')
     ax.grid(True, alpha=0.3, which='both')
 
     fig.suptitle('Cavity array loss budget: apertures, surfaces, coatings, '
-                 'and the surface spec they imply', fontsize=16, y=0.995)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
+                 'and the surface spec they imply', y=0.955)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
     C.savefig(fig, '03_loss_budget.png')
 
 

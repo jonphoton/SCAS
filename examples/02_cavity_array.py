@@ -158,7 +158,7 @@ def main():
 
 
 def _plot(cfg, g, budget, eps_live, sweep, cases, s1, F_screen):
-    fig = plt.figure(figsize=(15.6, 9.4))
+    fig = plt.figure(figsize=(13.2, 9.0))
     gs = fig.add_gridspec(2, 3, hspace=0.40, wspace=0.55,
                       left=0.05, right=0.985, top=0.855,
                       bottom=0.07)
@@ -177,7 +177,7 @@ def _plot(cfg, g, budget, eps_live, sweep, cases, s1, F_screen):
     ax.add_patch(plt.Circle((0, 0), g['w_S1'], fill=False, color='k',
                             lw=1.0, ls=':'))
     ax.set_title(f"Measured S1 height error\n{s1['rms_nm']:.1f} nm RMS, "
-                 f"{s1['pv_nm']:.0f} nm PV", fontsize=13)
+                 f"{s1['pv_nm']:.0f} nm PV")
     ax.set_xlabel('x (mm)')
     ax.set_ylabel('y (mm)')
     fig.colorbar(im, ax=ax, fraction=0.046, label='height error (nm)')
@@ -201,8 +201,7 @@ def _plot(cfg, g, budget, eps_live, sweep, cases, s1, F_screen):
     ax.set_ylim(1e-9, 2)
     ax.set_xlabel('x at S1 (mm)')
     ax.set_ylabel('normalised intensity')
-    ax.set_title('Eigenmode cut at S1\n(dashed: the lenslet cell)',
-                 fontsize=13)
+    ax.set_title('Eigenmode cut at S1\n(dashed: the lenslet cell)')
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3, which='both')
 
@@ -220,9 +219,8 @@ def _plot(cfg, g, budget, eps_live, sweep, cases, s1, F_screen):
     tot = budget['+ both'][0]
     for i, p in enumerate(parts):
         ax.text(i, max(p[1], 1e-12) * 1.25, f"{100*p[1]/tot:.1f}%",
-                ha='center', fontsize=12)
-    ax.set_title(f"Loss budget at eps = 0\ntotal F = {budget['+ both'][1]:.0f}",
-                 fontsize=13)
+                ha='center')
+    ax.set_title(f"Loss budget at eps = 0\ntotal F = {budget['+ both'][1]:.0f}")
     ax.grid(True, alpha=0.3, axis='y', which='both')
 
     # (d) finesse across the stability window
@@ -234,7 +232,7 @@ def _plot(cfg, g, budget, eps_live, sweep, cases, s1, F_screen):
                     color=cols[name], label=name)
     ax.set_xlabel('eps (um)')
     ax.set_ylabel('Finesse')
-    ax.set_title('Finesse across the stability window', fontsize=13)
+    ax.set_title('Finesse across the stability window')
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3, which='both')
 
@@ -253,10 +251,10 @@ def _plot(cfg, g, budget, eps_live, sweep, cases, s1, F_screen):
               f"a / w     {g['aperture_radius']/g['w_S1']:.3f}",
               f"S1 RMS    {s1['rms_nm']:.2f} nm"]
     ax.text(0.0, 1.0, "\n".join(lines), va='top', ha='left',
-            family='monospace', fontsize=12, transform=ax.transAxes)
+            family='monospace', fontsize=15, transform=ax.transAxes)
 
     fig.suptitle('Cavity array: asphere + tube lens + microlens array '
-                 'between planar mirrors', fontsize=16, y=0.985)
+                 'between planar mirrors', y=0.985)
     C.savefig(fig, '02_cavity_array.png')
 
 
