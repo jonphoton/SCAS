@@ -128,8 +128,8 @@ not after.
 | `04_form_error_spectrum.py` | ~40 s | The measured map octave by octave, against a known-answer check: a pure sinusoid must cost exactly `A^2` once its scatter clears the aperture. |
 | `05_degeneracies.py` | ~2 min | With a perfect lens and perfect coatings, the finesse still drops hard at transverse-mode degeneracies. Predicts them from the Gouy phase, shows only the parity-allowed ones bite, and proves the loss is clipping by repeating it with a lens that cannot
 clip. |
-| `06_field_of_view.py` | ~1.5 min | A field-of-view calculation: stability wall, finesse threshold and Strehl threshold, and which binds. |
-| `07_offaxis_focus.py` | ~2 min | Off axis the finesse and the paraxial waist both mislead; measure the Strehl. Shows why the focus survives at all: one pass is 0.18 waves of coma, and the catseye's beam inversion cancels it ~1000x. Cross-checked against a pure ray trace. |
+| `06_field_of_view.py` | ~2 min | A field-of-view calculation: stability wall (4.45 mm), finesse threshold (1.02 mm) and Strehl threshold (0.91 mm). The focus binds. |
+| `07_offaxis_focus.py` | ~2 min | The focus goes comatic while the finesse holds, because the cancelling pair of asphere crossings straddles M1. Also the warning that the modal solver's mode at M1 cannot see this — compute focal quality from the ray-traced pupil. |
 
 Run them from anywhere; they resolve paths relative to the repo.
 
@@ -201,6 +201,32 @@ content -- `N_max = 14` is fine elsewhere and not fine there. And at a
 degeneracy the fundamental may stop being the lowest-loss mode, so taking
 `|lambda|_max` quietly reports a different mode; use
 `common.solve_fundamental`, which picks by overlap on (0,0) instead.
+
+### 4c. The modal mode at M1 is not the focus
+
+The exact catseye operator replaces the whole `asphere -> M1 -> asphere`
+leg with one ray-traced operator. That arm is also the one that inverts the
+beam -- its round-trip ABCD has `A = -1` -- so any ODD aberration cancels
+*inside* the operator, and the midpoint field never exists as something you
+can look at.
+
+The consequence is sharp. Off axis the real spot at the small-waist plane
+is comatic (Strehl 0.31 at 3 mm of lenslet offset in the stock build),
+because light reaching it has crossed the asphere once since the last
+cancellation. The solver's eigenmode at M1 reports 0.96, because its coma
+has already been cancelled away. **Both numbers are correct for different
+questions**: 0.96 for the round-trip loss and hence the finesse, 0.31 for
+the focus.
+
+So: never read focal quality off the modal eigenmode in a catseye. Compute
+it from the ray-traced single-pass pupil instead --
+`common.atom_plane_psf` does exactly that, by ordinary Fourier optics with
+no modal basis in it, and checks its own scale against the paraxial waist.
+`examples/07_offaxis_focus.py` is the worked case.
+
+The same caution applies to any plane that sits *between* two crossings
+that cancel. Ask where the inversion is before trusting a field at a
+midpoint.
 
 ### 5. Know where the floor is
 

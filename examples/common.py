@@ -321,6 +321,102 @@ def form_matrix(N_max, w_S1, n_quad=800, r_grid=5.4, **kw):
     return np.eye(N_max * N_max) + dF
 
 
+# ------------------------------------------------- the small-waist plane
+def single_pass_wavefront(theta, w_S1, d_short, n=256, half=2.6):
+    """Pupil wavefront for ONE crossing of the asphere, asphere -> M1.
+
+    Returns (X, Y, amp, W_waves). Piston, tilt and defocus are removed --
+    a cavity absorbs those for free and they are not aberration as far as
+    the spot is concerned. `amp` is the mode's field amplitude on the
+    pupil, masked where the ray trace fails.
+
+    WHY ONE CROSSING IS THE RIGHT COUNT FOR THIS PLANE. The catseye arm
+    asphere -> M1 -> asphere has ABCD A = -1: it inverts. So the two
+    crossings that cancel each other are the one BEFORE M1 and the one
+    AFTER it, and M1 sits between them. Light arriving at the small-waist
+    plane has therefore crossed the asphere exactly once since the last
+    cancellation, and carries a full single pass of coma. The cancellation
+    only completes once the beam has left M1 and crossed back -- which is
+    why the beam entering the telescope arm is clean while the focus is
+    not. (The telescope arm does NOT invert: its round-trip A is ~0, a
+    Fourier transform, so it cannot do the cancelling.)
+    """
+    xs = np.linspace(-half * w_S1, half * w_S1, n)
+    X, Y = np.meshgrid(xs, xs, indexing='ij')
+    opl, _, _, ok = cfl.trace_catseye_half_2d(
+        X, Y, theta, d_short, cfl.curv2, cfl.n_glass, cfl.ct,
+        cfl.curv1, cfl.k1, cfl.asph1)
+    amp = np.exp(-(X ** 2 + Y ** 2) / w_S1 ** 2) * ok
+    wt = amp ** 2
+    A = np.column_stack([np.ones(X.size), X.ravel(), Y.ravel(),
+                         (X ** 2 + Y ** 2).ravel()])
+    sw = np.sqrt(wt.ravel())
+    c, *_ = np.linalg.lstsq(A * sw[:, None],
+                            np.nan_to_num(opl).ravel() * sw, rcond=None)
+    W = (np.nan_to_num(opl).ravel() - A @ c).reshape(X.shape) / WL
+    return X, Y, amp, W
+
+
+def atom_plane_psf(theta, w_S1, d_short, n=256, half=2.6, pad=8):
+    """The spot at the small-waist plane, from the single-pass wavefront.
+
+    Ordinary Fourier optics: the asphere turns the pupil field into its
+    transform at the focus, so the PSF is |FFT(amp * exp(i k W))|^2 and
+    the Strehl is its peak against the same pupil with W = 0. The scale
+    follows from the transform, position = lambda * f * nu, and is checked
+    against the paraxial waist on the way out.
+
+    This deliberately does NOT go through the modal solver. The exact
+    catseye operator collapses asphere -> M1 -> asphere into one object,
+    so the field at the midpoint never exists inside it and the mode it
+    reports at M1 has the odd aberration already cancelled away. That
+    number is right for the finesse and wrong for the focus.
+
+    Returns a dict: strehl, image, extent_um, w_ideal_um, wfe, odd, even,
+    skew (along the tilt axis, y).
+    """
+    X, Y, amp, W = single_pass_wavefront(theta, w_S1, d_short, n, half)
+    wt = amp ** 2
+    f = lambda a: np.sqrt(np.sum(wt * a ** 2) / max(np.sum(wt), 1e-300))
+
+    # Zero-pad before transforming. Without it the focal plane lands at
+    # about one pixel per 1/e^2 radius, and a Strehl is a PEAK measurement,
+    # so it would be reading sampling noise rather than the spot.
+    N = n * pad
+    lo = (N - n) // 2
+
+    def _psf(phase):
+        u = np.zeros((N, N), dtype=complex)
+        u[lo:lo + n, lo:lo + n] = amp * np.exp(1j * phase)
+        return np.abs(np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(u)))) ** 2
+
+    P = _psf(2.0 * np.pi * W)
+    P0 = _psf(np.zeros_like(W))
+    dx = X[1, 0] - X[0, 0]
+    dpos = WL * cfl.f_eff / (N * dx)            # mm per pixel at the focus
+    # crop to a few waists so the image is legible and the moments are local
+    w_id = WL * cfl.f_eff / (np.pi * w_S1)
+    keep = max(16, int(6.0 * w_id / dpos))
+    c0 = N // 2
+    sl = slice(c0 - keep, c0 + keep)
+    P, P0 = P[sl, sl], P0[sl, sl]
+    n = P.shape[0]
+    idx = np.arange(n) - n // 2
+    m = P / P.sum()
+    my = m.sum(axis=0)                           # tilt is along y
+    cy = (my * idx).sum()
+    var = (my * (idx - cy) ** 2).sum()
+    skew = (my * (idx - cy) ** 3).sum() / var ** 1.5 if var > 0 else 0.0
+    return dict(strehl=float(P.max() / P0.max()),
+                image=P / P.max(), ideal=P0 / P0.max(),
+                extent_um=float(n / 2 * dpos * 1e3),
+                w_ideal_um=float(WL * cfl.f_eff / (np.pi * w_S1) * 1e3),
+                wfe=float(f(W)),
+                odd=float(f(0.5 * (W - W[::-1, ::-1]))),
+                even=float(f(0.5 * (W + W[::-1, ::-1]))),
+                skew=float(skew))
+
+
 # -------------------------------------------------------------------- solve
 def solve(g, N_max=14, F=None, mode='weyl', coatings=None, verbose=False):
     """(eigenvalue, round-trip loss, finesse) of the dominant mode."""

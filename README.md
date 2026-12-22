@@ -206,30 +206,41 @@ and the spike goes away entirely.
 
 `examples/06_field_of_view.py` steers the cavity by displacing the lenslet
 and computes three different edges: the stability wall (4.45 mm), the point
-where the finesse halves (1.02 mm), and where the Strehl crosses 0.8
-(never). The finesse binds — but not for the obvious reason. Remove the
-array cell and the finesse is nearly flat over the same range, and the mode
-only grows 2% at the asphere, so what the cell is cutting is light that
-off-axis aberration scatters out of the fundamental.
+where the finesse halves (1.02 mm), and where the Strehl at the focus
+crosses 0.8 (**0.91 mm**). **The focus binds** — the cavity is still
+resonating happily at offsets where the spot is already ruined. Ask only
+"does it still resonate" and you would quote the stability wall, five times
+too wide.
 
-`examples/07_offaxis_focus.py` asks why. Off axis the paraxial waist at M1
-*shrinks* 5% — it would have you report a tighter focus — while the actual
-peak intensity falls; the finesse moves 17% out to 2.4 mm and tells you
-nothing either. Only the Strehl follows the focus, and it stays above 0.96
-across the whole usable field.
+The finesse loss that does occur is the array cell, not the lens: remove
+the cell and the finesse is nearly flat over the same range, and the mode
+grows only 2% at the asphere, so what the cell cuts is light that off-axis
+aberration scatters out of the fundamental.
 
-That last number deserves suspicion, because **one pass** through this
-asphere at the same field angle picks up 0.18 waves RMS, essentially all of
-it coma, which alone would put the Strehl at 0.27. It survives because a
-catseye **inverts the beam**: light crossing the lens at +y returns at −y,
-and coma is odd, so the second pass subtracts what the first added. Traced
-directly, the odd content drops from 0.1812 waves in one pass to 0.0002
-over the round trip — a factor of 986 — leaving an even residual of 0.0187
-waves. The remaining tails are not comatic at all.
+`examples/07_offaxis_focus.py` is why, and it is the sharpest warning in
+the repo: **the finesse and the focus disagree, and both are right.**
 
-The example then cross-checks the whole thing: the round-trip wavefront
-gives a Strehl by ray tracing alone, with no modal basis anywhere in it,
-and it agrees with the solver to within 2.6% across the field.
+Off axis the spot at the small-waist plane goes comatic — Strehl 1.00 →
+0.31 over 3 mm of lenslet offset, with a visible one-sided flare — while
+the round-trip loss barely moves. The ABCD says why. The catseye arm
+asphere → M1 → asphere has round-trip `A = −1`: it **inverts**. The
+telescope arm has `A ≈ 0`, a Fourier transform, which does not. So the two
+asphere crossings that cancel each other straddle M1, and light arriving at
+the focus has crossed the lens exactly once since the last cancellation. It
+carries a full single pass of coma — 0.18 waves. The cancellation finishes
+only after the beam leaves M1 and crosses back, which is why the round-trip
+odd content is 0.0002 waves, a thousand times smaller, and the finesse
+sails on.
+
+**A caveat about this solver, which that example exists to flag.** The
+exact catseye operator collapses asphere → M1 → asphere into a single
+object, so the midpoint field never exists inside it and the mode it
+reports at M1 has the odd aberration already cancelled away. It gives
+Strehl 0.96 where the real focus is 0.31. That number is correct for the
+finesse and wrong for the focus. Example 7 therefore computes the focus by
+Fourier optics from the ray-traced single-pass pupil, with no modal basis
+in it, and checks its scale against the paraxial waist. Use the same route
+for any focal-quality question in a catseye.
 
 ### And the baseline
 
